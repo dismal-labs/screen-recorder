@@ -1,0 +1,174 @@
+using System.Diagnostics;
+using ScreenRecorder.Core.Session;
+using ScreenRecorder.Core.Timing;
+
+namespace ScreenRecorder.Core.Overlay;
+
+public enum OverlayCodec
+{
+    /// <summary>ProRes 4444 with 16-bit alpha in MOV. Native in Resolve, Premiere, FCP, After Effects.</summary>
+    ProRes4444,
+    /// <summary>QuickTime Animation (qtrle) ARGB: lossless, larger, very widely supported.</summary>
+    QtAnimation,
+    /// <summary>PNG frames in MOV: lossless and compact for mostly-transparent content.</summary>
+    PngMov,
+}
+
+public sealed record OverlaySource(int Width, int Height, FrameRate Rate, long Frames, Timecode StartTimecode, string MouseCsv, double? DisplayScale = null)
+{
+    /// <summary>Options with an automatic scale (Scale &lt;= 0) resolved to the recorded display scaling.</summary>
+    public CursorOverlayOptions Resolve(CursorOverlayOptions o)
+    {
+        if (o.Scale > 0) return o;
+        return new CursorOverlayOptions
+        {
+            Scale = DisplayScale is > 0 and var s ? s : 1.0,
+            ShowClicks = o.ShowClicks, ShowHeld = o.ShowHeld, ClickDurationSeconds = o.ClickDurationSeconds,
+            LeftClickColor = o.LeftClickColor, RightClickColor = o.RightClickColor, OtherClickColor = o.OtherClickColor,
+            Interpolate = o.Interpolate,
+        };
+    }
+}
+
+/// <summary>
+/// Renders mouse.csv into a transparent video that matches screen.mov exactly (size, frame rate,
+/// frame count and start timecode), so it drops onto the track above the screen recording.
+/// </summary>
+public static class CursorOverlayExporter
+{
+    public const string TrackId = "cursor-overlay";
+    public const string FileName = "cursor-overlay.mov";
+
+    public static List<string> FfmpegArgs(int width, int height, FrameRate rate, Timecode start, OverlayCodec codec, string output)
+    {
+        var args = new List<string>
+        {
+            "-hide_banner", "-nostats", "-loglevel", "warning", "-y",
+            "-f", "rawvideo", "-pix_fmt", "bgra", "-video_size", $"{width}x{height}", "-framerate", rate.ToFfmpeg(),
+            "-i", "pipe:0",
+        };
+        switch (codec)
+        {
+            case OverlayCodec.ProRes4444:
+                args.AddRange(["-vf", "scale=out_color_matrix=bt709:out_range=tv",
+                    "-c:v", "prores_ks", "-profile:v", "4444", "-pix_fmt", "yuva444p10le", "-alpha_bits", "16", "-vendor", "apl0",
+                    "-color_range", "tv", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709"]);
+                break;
+            case OverlayCodec.QtAnimation:
+                args.AddRange(["-c:v", "qtrle", "-pix_fmt", "argb"]);
+                break;
+            case OverlayCodec.PngMov:
+                args.AddRange(["-c:v", "png", "-pix_fmt", "rgba"]);
+                break;
+        }
+        args.AddRange(["-r", rate.ToFfmpeg(), "-timecode", start.ToString(), "-metadata", "title=Cursor overlay", output]);
+        return args;
+    }
+
+    /// <summary>Reads the screen + mouse tracks of a recorded session.</summary>
+    public static (SessionManifest Manifest, OverlaySource Source) LoadSession(string sessionFolder)
+    {
+        var manifestPath = Path.Combine(sessionFolder, "session.json");
+        if (!File.Exists(manifestPath)) throw new FileNotFoundException("No session.json in this folder.", manifestPath);
+        var m = SessionManifest.FromJson(File.ReadAllText(manifestPath));
+        var screen = m.Tracks.FirstOrDefault(t => t.Role == "screen")
+                     ?? throw new InvalidOperationException("This session has no screen track.");
+        var mouse = m.Tracks.FirstOrDefault(t => t.Kind == "mouse")
+                    ?? throw new InvalidOperationException("This session has no mouse track.");
+        if (screen.Width is not { } w || screen.Height is not { } h || screen.Frames is not { } frames || !FrameRate.TryParse(screen.FrameRate, out var rate))
+            throw new InvalidOperationException("Screen track is missing size/frame information.");
+        Timecode.TryParse(screen.StartTimecode, out var tc);
+        return (m, new OverlaySource(w, h, rate, frames, tc, Path.Combine(sessionFolder, mouse.File), screen.CaptureArea?.DisplayScale));
+    }
+
+    /// <summary>Writes a PNG of the overlay at <paramref name="time"/>, optionally over a checkerboard.</summary>
+    public static void RenderPreview(OverlaySource src, CursorOverlayOptions options, double time, string pngPath, bool checkerboard)
+    {
+        var renderer = new CursorOverlayRenderer(src.Width, src.Height, new CursorPath(MouseTrackReader.Read(src.MouseCsv)), src.Resolve(options));
+        var buf = new byte[src.Width * src.Height * 4];
+        renderer.RenderFrame(time, buf);
+        if (checkerboard)
+        {
+            for (int y = 0; y < src.Height; y++)
+            for (int x = 0; x < src.Width; x++)
+            {
+                int o = (y * src.Width + x) * 4;
+                byte bg = ((x / 16 + y / 16) & 1) == 0 ? (byte)90 : (byte)140;
+                double a = buf[o + 3] / 255.0;
+                for (int c = 0; c < 3; c++) buf[o + c] = (byte)Math.Round(buf[o + c] * a + bg * (1 - a));
+                buf[o + 3] = 255;
+            }
+        }
+        PngWriter.WriteBgra(pngPath, src.Width, src.Height, buf);
+    }
+
+    /// <summary>
+    /// Renders cursor-overlay.mov for a session, then registers it in session.json and timeline.otio.
+    /// </summary>
+    public static async Task<string> ExportSessionAsync(string sessionFolder, string ffmpeg, CursorOverlayOptions options,
+        OverlayCodec codec, IProgress<double>? progress = null, CancellationToken ct = default)
+    {
+        var (manifest, src) = LoadSession(sessionFolder);
+        var output = Path.Combine(sessionFolder, FileName);
+        await RenderAsync(src, ffmpeg, options, codec, output, progress, ct);
+
+        var screen = manifest.Tracks.First(t => t.Role == "screen");
+        manifest.Tracks.RemoveAll(t => t.Id == TrackId);
+        manifest.Tracks.Add(new SessionManifest.TrackInfo
+        {
+            Id = TrackId,
+            Kind = "video",
+            Role = TrackId,
+            File = FileName,
+            Name = "Cursor overlay",
+            Source = Path.GetFileName(src.MouseCsv),
+            StartTimecode = src.StartTimecode.ToString(),
+            DurationSeconds = screen.DurationSeconds,
+            FrameRate = src.Rate.ToFfmpeg(),
+            FrameRateValue = Math.Round(src.Rate.Value, 6),
+            Width = src.Width,
+            Height = src.Height,
+            Frames = src.Frames,
+            Encoder = codec.ToString(),
+        });
+        await File.WriteAllTextAsync(Path.Combine(sessionFolder, "session.json"), manifest.ToJson(), ct);
+
+        var otio = Path.Combine(sessionFolder, "timeline.otio");
+        if (File.Exists(otio) && FrameRate.TryParse(manifest.Timecode.MasterRate, out var master))
+            await File.WriteAllTextAsync(otio, OtioWriter.Build(manifest, sessionFolder, master), ct);
+        return output;
+    }
+
+    public static async Task RenderAsync(OverlaySource src, string ffmpeg, CursorOverlayOptions options, OverlayCodec codec,
+        string output, IProgress<double>? progress = null, CancellationToken ct = default)
+    {
+        var path = new CursorPath(MouseTrackReader.Read(src.MouseCsv));
+        var renderer = new CursorOverlayRenderer(src.Width, src.Height, path, src.Resolve(options));
+
+        var psi = new ProcessStartInfo(ffmpeg) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardError = true };
+        foreach (var a in FfmpegArgs(src.Width, src.Height, src.Rate, src.StartTimecode, codec, output)) psi.ArgumentList.Add(a);
+        using var proc = Process.Start(psi) ?? throw new InvalidOperationException("Could not start ffmpeg.");
+        var stderr = proc.StandardError.ReadToEndAsync(ct);
+        var stdin = proc.StandardInput.BaseStream;
+        var frame = new byte[src.Width * src.Height * 4];
+        try
+        {
+            for (long i = 0; i < src.Frames; i++)
+            {
+                ct.ThrowIfCancellationRequested();
+                renderer.RenderFrame(CursorOverlayRenderer.FrameTime(i, src.Rate), frame);
+                await stdin.WriteAsync(frame, ct);
+                if (progress is not null && (i % 30 == 0 || i == src.Frames - 1)) progress.Report((double)(i + 1) / src.Frames);
+            }
+            stdin.Close();
+            await proc.WaitForExitAsync(ct);
+        }
+        catch
+        {
+            try { proc.Kill(true); } catch (Exception) { }
+            throw;
+        }
+        if (proc.ExitCode != 0)
+            throw new InvalidOperationException($"ffmpeg failed ({proc.ExitCode}): {await stderr}");
+    }
+}

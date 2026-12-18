@@ -9,6 +9,7 @@ A Windows recorder that captures every source as a **separate, time-aligned trac
 | System audio | Any number of **output devices** (WASAPI loopback), one file each | `audio-N_system_<device>.wav` |
 | Mic / line in | Any number of input devices, one file each | `audio-N_input_<device>.wav` |
 | Mouse | Position samples at a fixed rate + clicks / wheel (+ optional raw moves) | `mouse.csv` |
+| Cursor overlay | Transparent video of the cursor and click ripples, rendered from `mouse.csv` | `cursor-overlay.mov` |
 | Session | Manifest with clock, timecode and per-track stats | `session.json` |
 | Timeline | All tracks stacked at the same start | `timeline.otio` |
 
@@ -66,6 +67,55 @@ time_s,frame,timecode,event,button,wheel_delta,screen_x,screen_y,video_x,video_y
 
 Rows are sorted by time. To render a custom cursor or auto-zoom in the editor, set *Draw cursor into video* off.
 
+## Cursor overlay (transparent cursor video)
+
+Resolve and other editors can't read `mouse.csv` directly, so the recorder renders it into a video with an alpha channel. `cursor-overlay.mov` has the **same size, frame rate, frame count and start timecode as `screen.mov`**, so you just put it on the track above the screen recording.
+
+The overlay shows:
+
+* an anti-aliased arrow at the recorded position, interpolated between samples so motion is smooth;
+* an expanding ripple for each click (amber for left, blue for right);
+* a soft disc while a button is held, which marks drags.
+
+By default the cursor size follows the captured monitor's display scaling, so it matches the real cursor. Record with *Draw cursor into video* off, so the screen video has no cursor and you can restyle, hide or zoom it independently.
+
+* **In the app:** the overlay is rendered automatically after each take (Mouse → *Render transparent cursor video*). Use **Render cursor overlay for a session…** for older takes.
+* **Command line (Windows/macOS/Linux):**
+
+  ```
+  cursor-overlay <session-folder> [--scale 1.5] [--codec prores4444|animation|png] [--no-clicks] [--preview 12.5]
+  ```
+
+  `--preview <seconds>` writes a PNG of a single frame over a checkerboard, so you can check the look quickly.
+
+* **Codecs:**
+  * ProRes 4444 + alpha (default; Resolve, Premiere, FCP and After Effects all read the alpha);
+  * QuickTime Animation (lossless);
+  * PNG-in-MOV (lossless and small for mostly transparent frames).
+
+* **In Resolve:** the overlay is already in `timeline.otio` as V2, directly above the screen. If you import manually, place it above `screen.mov`. Resolve picks up the alpha automatically; if it doesn't, set the clip's *Alpha Mode* to *Straight*.
+
+## Image quality
+
+Quality is lost in only one place, the encoder:
+
+* **Capture is lossless.** Frames come from the GPU as 8-bit BGRA at the monitor's native physical resolution. The app is per-monitor DPI aware, so nothing is scaled or resampled. Regions are cropped, never resized.
+* **Pacing doesn't touch pixels.** Each output frame is a byte-exact copy of the newest captured frame.
+* **The encoder preset decides the rest:**
+
+| Preset | Colour | Use when |
+|---|---|---|
+| H.264 x264 CRF 16 (default) | 4:2:0 8-bit | General use. Small files. Fine coloured text and 1-px coloured lines get slightly soft (colour is stored at quarter resolution). |
+| ProRes 422 HQ | 4:2:2 10-bit | Smooth editing, very high quality. |
+| **ProRes 4444** | **4:4:4 10-bit** | **Best for text, code and UI. Full colour resolution, visually lossless, edits smoothly.** About 1 GB/min at 1080p60. |
+| FFV1 (MKV) | RGB lossless | Bit-exact archival masters (some editors won't import MKV). |
+
+Tips:
+
+* Lower **CRF** means higher quality. Add e.g. `-crf 12` in *Args* to override the preset's value.
+* Watch `lateFrames` in `session.json`. If it's above zero, the encoder couldn't keep up and frames were repeated. Timing stays correct but motion stutters; switch to a GPU encoder (NVENC/QSV/AMF) or ProRes.
+* HDR desktops are captured as SDR (8-bit). For accurate colours, record with Windows HDR off.
+
 ## Importing into an editor
 
 * **DaVinci Resolve**: *File → Import → Timeline…* → `timeline.otio`. Or select the clips and use *Auto Sync Audio → Based on Timecode*.
@@ -88,6 +138,7 @@ YUV presets are encoded and tagged as BT.709 limited range, so colours match the
 ```
 src/ScreenRecorder.Core   platform-neutral: frame rates, timecode (DF/NDF), audio aligner,
                           BWF/RF64 writer, mouse CSV, ffmpeg args, dshow parsing, manifest, OTIO
+src/ScreenRecorder.Overlay  cross-platform `cursor-overlay` CLI (renders cursor-overlay.mov)
 src/ScreenRecorder.App    Windows: WinForms UI, Windows.Graphics.Capture (D3D11), WASAPI (NAudio),
                           ffmpeg encoder/camera processes, low-level mouse hook, session orchestration
 tests/                    xUnit tests for Core. The ffmpeg integration tests run when

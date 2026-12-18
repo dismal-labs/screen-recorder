@@ -25,6 +25,7 @@ public class FfmpegIntegrationTests(ITestOutputHelper output)
     [InlineData("x264", "29.97", "01:00:00;00")]
     [InlineData("prores-hq", "25", "10:11:12:13")]
     [InlineData("ffv1", "60", "00:00:00:00")]
+    [InlineData("prores-4444", "60", "01:00:00:00")]
     public async Task EncodesRawFramesWithTimecode(string preset, string fps, string tc)
     {
         if (Ffmpeg is null) { output.WriteLine("SCREENRECORDER_FFMPEG not set; skipped."); return; }

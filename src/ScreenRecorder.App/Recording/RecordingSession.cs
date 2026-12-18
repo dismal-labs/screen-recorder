@@ -366,6 +366,7 @@ public sealed class RecordingSession : IDisposable
                 t.CaptureArea = new SessionManifest.CaptureAreaInfo
                 {
                     X = _screenArea.X, Y = _screenArea.Y, Width = _screenArea.Width, Height = _screenArea.Height,
+                    DisplayScale = Native.NativeMethods.DisplayScaleAt(_screenArea.X + _screenArea.Width / 2, _screenArea.Y + _screenArea.Height / 2),
                     Note = _target?.Kind == CaptureSourceKind.Window
                         ? "Initial window bounds in virtual-screen pixels; the window may move. mouse.csv video_x/y are relative to the window at each instant."
                         : "Virtual-screen pixels (physical, per-monitor DPI aware).",

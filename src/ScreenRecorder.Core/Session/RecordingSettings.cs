@@ -60,6 +60,12 @@ public sealed class MouseSettings
     public int SampleRateHz { get; set; } = 120;
     /// <summary>Also log every raw move reported by the low-level hook.</summary>
     public bool RecordRawMoves { get; set; }
+    /// <summary>After recording, render cursor-overlay.mov (transparent cursor video) from the mouse track.</summary>
+    public bool RenderOverlay { get; set; } = true;
+    /// <summary>Cursor size multiplier; 0 = match the captured monitor's display scaling.</summary>
+    public double OverlayScale { get; set; }
+    public bool OverlayClicks { get; set; } = true;
+    public Overlay.OverlayCodec OverlayCodec { get; set; } = Overlay.OverlayCodec.ProRes4444;
 }
 
 public sealed class RecordingSettings

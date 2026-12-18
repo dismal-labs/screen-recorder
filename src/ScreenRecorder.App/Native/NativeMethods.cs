@@ -146,6 +146,19 @@ internal static partial class NativeMethods
     [return: MarshalAs(UnmanagedType.Bool)]
     public static partial bool UnregisterHotKey(nint hWnd, int id);
 
+    [LibraryImport("user32.dll")]
+    public static partial nint MonitorFromPoint(POINT pt, uint flags);
+
+    [LibraryImport("shcore.dll")]
+    public static partial int GetDpiForMonitor(nint monitor, int dpiType, out uint dpiX, out uint dpiY);
+
+    /// <summary>Display scaling (1.0 = 100%) of the monitor containing the point.</summary>
+    public static double DisplayScaleAt(int x, int y)
+    {
+        var mon = MonitorFromPoint(new POINT { X = x, Y = y }, 2 /* MONITOR_DEFAULTTONEAREST */);
+        return mon != 0 && GetDpiForMonitor(mon, 0 /* MDT_EFFECTIVE_DPI */, out var dx, out _) == 0 && dx > 0 ? dx / 96.0 : 1.0;
+    }
+
     [LibraryImport("winmm.dll")]
     public static partial uint timeBeginPeriod(uint period);
 

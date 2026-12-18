@@ -79,7 +79,9 @@ public static class OtioWriter
         };
 
         var children = new JsonArray();
-        foreach (var t in manifest.Tracks.Where(t => t.Kind == "video" && t.Error is null))
+        // Video track order = stacking order (first is bottom): screen, cursor overlay above it, then cameras.
+        static int VideoOrder(SessionManifest.TrackInfo t) => t.Role switch { "screen" => 0, "cursor-overlay" => 1, _ => 2 };
+        foreach (var t in manifest.Tracks.Where(t => t.Kind == "video" && t.Error is null).OrderBy(VideoOrder))
             children.Add(Track(t.Name, "Video", t));
         foreach (var t in manifest.Tracks.Where(t => t.Kind == "audio" && t.Error is null))
             children.Add(Track(t.Name, "Audio", t));

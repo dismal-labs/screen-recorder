@@ -241,3 +241,15 @@ public class ValidationTests
         Assert.Single(s.Validate());
     }
 }
+
+public class EncoderPresetTests
+{
+    [Fact]
+    public void ProRes4444KeepsFullChroma()
+    {
+        var a = FfmpegArgs.ForRawBgraEncode(new RawVideoEncodeJob(1920, 1080, FrameRate.Fps60, EncoderPreset.ById("prores-4444"),
+            default, DateTime.UtcNow, "s", "s.mov"));
+        Assert.Equal("yuv444p10le", a[a.IndexOf("-pix_fmt", a.IndexOf("-c:v")) + 1]);
+        Assert.Equal("x264", EncoderPreset.Default.Id);
+    }
+}

@@ -7,6 +7,7 @@ using ScreenRecorder.App.Native;
 using ScreenRecorder.App.Recording;
 using ScreenRecorder.Core.Audio;
 using ScreenRecorder.Core.Mouse;
+using ScreenRecorder.Core.Overlay;
 using ScreenRecorder.Core.Session;
 using ScreenRecorder.Core.Timing;
 using ScreenRecorder.Core.Video;
@@ -68,6 +69,11 @@ public sealed class MainForm : Form
     private readonly CheckBox _chkMouse = new() { Text = "Record mouse track (mouse.csv)", AutoSize = true };
     private readonly NumericUpDown _numMouseHz = new() { Minimum = 0, Maximum = 1000, Width = 70 };
     private readonly CheckBox _chkRawMoves = new() { Text = "Also log every raw move", AutoSize = true };
+    private readonly CheckBox _chkOverlay = new() { Text = "Render transparent cursor video after recording (cursor-overlay.mov)", AutoSize = true };
+    private readonly NumericUpDown _numOverlayScale = new() { Minimum = 0, Maximum = 8, DecimalPlaces = 2, Increment = 0.25m, Width = 70 };
+    private readonly CheckBox _chkOverlayClicks = new() { Text = "Click ripples", AutoSize = true };
+    private readonly ComboBox _cboOverlayCodec = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 200 };
+    private readonly Button _btnRenderOverlay = new() { Text = "Render cursor overlay for a session…", AutoSize = true };
 
     // Timecode
     private readonly ComboBox _cboTcMode = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 160 };
@@ -129,6 +135,7 @@ public sealed class MainForm : Form
         foreach (var p in EncoderPreset.All) { _cboEncoder.Items.Add(p.DisplayName); _cboCamEncoder.Items.Add(p.DisplayName); }
         _cboSampleFormat.Items.AddRange(["32-bit float", "24-bit PCM", "16-bit PCM"]);
         _cboTcMode.Items.AddRange(["Time of day", "Zero (00:00:00:00)", "Custom start"]);
+        _cboOverlayCodec.Items.AddRange(["ProRes 4444 + alpha", "QuickTime Animation (lossless)", "PNG in MOV (lossless)"]);
 
         var screen = Group("Screen video",
             _chkScreen,
@@ -162,7 +169,10 @@ public sealed class MainForm : Form
         var mouse = Group("Mouse track",
             _chkMouse,
             Row(L("Position samples per second"), _numMouseHz),
-            _chkRawMoves);
+            _chkRawMoves,
+            _chkOverlay,
+            Row(L("Cursor size (0 = match display scaling)"), _numOverlayScale, _chkOverlayClicks),
+            Row(L("Overlay codec"), _cboOverlayCodec));
 
         var timecode = Group("Timecode / sync",
             Row(L("Start"), _cboTcMode, _txtTcCustom),
@@ -189,7 +199,8 @@ public sealed class MainForm : Form
             Row(L("ffmpeg"), _txtFfmpeg, btnFfmpeg),
             _lblFfmpeg,
             _chkOtio,
-            _chkExclude);
+            _chkExclude,
+            _btnRenderOverlay);
 
         var left = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true, Dock = DockStyle.Fill };
         left.Controls.AddRange([screen, cameras]);
@@ -221,6 +232,11 @@ public sealed class MainForm : Form
         _btnRefreshAudio.Click += (_, _) => RefreshAudio();
         _btnRefreshCameras.Click += async (_, _) => await RefreshCamerasAsync();
         _btnStart.Click += async (_, _) => await StartStopAsync();
+        _btnRenderOverlay.Click += async (_, _) =>
+        {
+            using var d = new FolderBrowserDialog { SelectedPath = _txtFolder.Text, Description = "Choose a recorded session folder (contains session.json)" };
+            if (d.ShowDialog(this) == DialogResult.OK) { CollectSettings(); await RenderOverlayAsync(d.SelectedPath); }
+        };
         _cboWindow.DropDown += (_, _) => { if (_cboWindow.Items.Count == 0) RefreshWindows(); };
         _cboWindow.SelectedIndexChanged += (_, _) => { if (!_loading) _rbWindow.Checked = true; };
         _cboMonitor.SelectedIndexChanged += (_, _) => { if (!_loading) _rbMonitor.Checked = true; };
@@ -503,6 +519,10 @@ public sealed class MainForm : Form
         _chkMouse.Checked = s.Mouse.Enabled;
         _numMouseHz.Value = Math.Clamp(s.Mouse.SampleRateHz, 0, 1000);
         _chkRawMoves.Checked = s.Mouse.RecordRawMoves;
+        _chkOverlay.Checked = s.Mouse.RenderOverlay;
+        _numOverlayScale.Value = (decimal)Math.Clamp(s.Mouse.OverlayScale, 0, 8);
+        _chkOverlayClicks.Checked = s.Mouse.OverlayClicks;
+        _cboOverlayCodec.SelectedIndex = (int)s.Mouse.OverlayCodec;
 
         _cboTcMode.SelectedIndex = (int)s.Timecode.Mode;
         _txtTcCustom.Text = s.Timecode.CustomStart;
@@ -548,6 +568,10 @@ public sealed class MainForm : Form
         s.Mouse.Enabled = _chkMouse.Checked;
         s.Mouse.SampleRateHz = (int)_numMouseHz.Value;
         s.Mouse.RecordRawMoves = _chkRawMoves.Checked;
+        s.Mouse.RenderOverlay = _chkOverlay.Checked;
+        s.Mouse.OverlayScale = (double)_numOverlayScale.Value;
+        s.Mouse.OverlayClicks = _chkOverlayClicks.Checked;
+        s.Mouse.OverlayCodec = (OverlayCodec)Math.Max(0, _cboOverlayCodec.SelectedIndex);
 
         s.Timecode.Mode = (TimecodeMode)Math.Max(0, _cboTcMode.SelectedIndex);
         s.Timecode.CustomStart = _txtTcCustom.Text.Trim();
@@ -640,6 +664,8 @@ public sealed class MainForm : Form
                 Log($"   {t.Kind,-5} {t.File}  {(t.Frames is { } f ? $"{f} frames" : t.SampleFrames is { } sf ? $"{sf} samples" : t.Rows is { } r ? $"{r} rows" : "")}  TC {t.StartTimecode}{(t.Error is null ? "" : "  ERROR: " + t.Error)}");
             foreach (var w in manifest.Warnings) Log("   ⚠ " + w);
             _lblStatus.Text = $"Saved: {session.Folder}";
+            if (_settings.Mouse.RenderOverlay && manifest.Tracks.Any(t => t.Kind == "mouse") && manifest.Tracks.Any(t => t.Role == "screen" && t.Error is null))
+                await RenderOverlayAsync(session.Folder);
         }
         catch (Exception ex)
         {
@@ -654,6 +680,22 @@ public sealed class MainForm : Form
             SetRecordingUi(false);
             _btnStart.Enabled = true;
         }
+    }
+
+    private async Task RenderOverlayAsync(string folder)
+    {
+        if (_ffmpeg is null) { Log("Cursor overlay needs ffmpeg."); return; }
+        _btnRenderOverlay.Enabled = false;
+        try
+        {
+            var options = new CursorOverlayOptions { Scale = _settings.Mouse.OverlayScale, ShowClicks = _settings.Mouse.OverlayClicks };
+            var progress = new Progress<double>(p => _lblStatus.Text = $"Rendering cursor overlay… {p:P0}");
+            var file = await Task.Run(() => CursorOverlayExporter.ExportSessionAsync(folder, _ffmpeg, options, _settings.Mouse.OverlayCodec, progress));
+            Log($"Cursor overlay written: {file} (place it on the track above screen.mov)");
+            _lblStatus.Text = $"Saved: {folder}";
+        }
+        catch (Exception ex) { Log("Cursor overlay failed: " + ex.Message); }
+        finally { _btnRenderOverlay.Enabled = true; }
     }
 
     private void SetRecordingUi(bool recording)
