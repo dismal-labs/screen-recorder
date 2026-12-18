@@ -116,6 +116,10 @@ Tips:
 * Watch `lateFrames` in `session.json`. If it's above zero, the encoder couldn't keep up and frames were repeated. Timing stays correct but motion stutters; switch to a GPU encoder (NVENC/QSV/AMF) or ProRes.
 * HDR desktops are captured as SDR (8-bit). For accurate colours, record with Windows HDR off.
 
+## Cursor in DaVinci Resolve that follows your edit
+
+The `resolve/` folder holds a Resolve plugin: a Fusion Fuse, an Edit-page generator and a sync script. It draws the cursor from `mouse.csv` live in Resolve. When you cut the screen recording, the cursor glides smoothly across each cut instead of jumping. See [resolve/README.md](resolve/README.md).
+
 ## Importing into an editor
 
 * **DaVinci Resolve**: *File → Import → Timeline…* → `timeline.otio`. Or select the clips and use *Auto Sync Audio → Based on Timecode*.

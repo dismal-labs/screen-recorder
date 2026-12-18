@@ -1,0 +1,314 @@
+--[[
+  ScreenRecorder Cursor Overlay  (Fusion Fuse for DaVinci Resolve)
+
+  Draws the recorded mouse cursor (arrow, click ripples, held-button disc) from the data file written
+  by "ScreenRecorder Sync Cursor.py", and smooths the jumps where the edit cuts the screen recording.
+  Smoothing and looks are live Inspector controls; re-run the sync script only after changing the edit.
+
+  Install: copy to ...\Blackmagic Design\DaVinci Resolve\Support\Fusion\Fuses\ and restart Resolve.
+  Registered as Fuse.ScreenRecorderCursor.
+]]
+
+FuRegisterClass("ScreenRecorderCursor", CT_SourceTool, {
+    REGS_Name = "ScreenRecorder Cursor",
+    REGS_Category = "ScreenRecorder",
+    REGS_OpIconString = "SRC",
+    REGS_OpDescription = "Recorded mouse cursor with smoothing across cuts",
+    REG_Source_GlobalCtrls = true,
+    REG_Source_SizeCtrls = true,
+    REG_Source_AspectCtrls = true,
+    REG_Source_DepthCtrls = true,
+    REG_TimeVariant = true,
+    REG_OpNoMask = true,
+})
+
+-- ═══════════════════════ pure logic (no Fusion API) ═══════════════════════
+-- Port of smooth_position()/parsing from "ScreenRecorder Sync Cursor.py" (unit-tested there).
+
+local function split(line)
+    local t = {}
+    for field in (line .. ","):gmatch("([^,]*),") do t[#t + 1] = field end
+    return t
+end
+
+local function parse_data(text)
+    local d = { w = 1920, h = 1080, fps = 30, frames = 0, P = {}, K = {}, C = {} }
+    for line in text:gmatch("[^\r\n]+") do
+        local kind = line:sub(1, 2)
+        if kind == "P," then
+            local f = split(line)
+            d.P[tonumber(f[2])] = { x = tonumber(f[3]), y = tonumber(f[4]), seg = tonumber(f[5]),
+                                     s = tonumber(f[6]) or 1, held = f[7] or "" }
+        elseif kind == "K," then
+            local f = split(line)
+            d.K[#d.K + 1] = { c = tonumber(f[2]), ax = tonumber(f[3]), ay = tonumber(f[4]),
+                              bx = tonumber(f[5]), by = tonumber(f[6]), la = tonumber(f[7]), lb = tonumber(f[8]) }
+        elseif kind == "C," then
+            local f = split(line)
+            d.C[#d.C + 1] = { t = tonumber(f[2]), x = tonumber(f[3]), y = tonumber(f[4]), button = f[5], s = tonumber(f[6]) or 1 }
+        elseif kind == "H," then
+            local f = split(line)
+            d.w, d.h, d.frames = tonumber(f[2]), tonumber(f[3]), tonumber(f[7])
+            d.fps = tonumber(f[5]) / tonumber(f[6])
+        end
+    end
+    return d
+end
+
+local function smoothstep(u)
+    if u < 0 then u = 0 elseif u > 1 then u = 1 end
+    return u * u * (3 - 2 * u)
+end
+
+-- mode: 0 = off, 1 = glide across the cut (centred), 2 = glide after the cut
+local function smooth_position(f, x, y, cuts, frames, mode, min_jump)
+    if mode == 0 then return x, y end
+    for _, k in ipairs(cuts) do
+        local dx, dy = k.bx - k.ax, k.by - k.ay
+        if math.sqrt(dx * dx + dy * dy) >= min_jump then
+            if mode == 2 then
+                local w = math.min(frames, k.lb)
+                if w >= 1 and f >= k.c and f < k.c + w then
+                    local s = smoothstep((f - k.c + 1) / (w + 1))
+                    return k.ax + (x - k.ax) * s, k.ay + (y - k.ay) * s
+                end
+            else
+                local h = math.min(frames / 2, k.la / 2, k.lb / 2)
+                if h >= 1 and f >= k.c - h and f < k.c + h then
+                    local s = smoothstep((f - (k.c - h) + 0.5) / (2 * h))
+                    if f < k.c then
+                        return x + (k.bx - x) * s, y + (k.by - y) * s
+                    end
+                    return k.ax + (x - k.ax) * s, k.ay + (y - k.ay) * s
+                end
+            end
+        end
+    end
+    return x, y
+end
+
+-- Cursor position at frame f (nil when hidden), smoothed.
+local function cursor_at(d, f, frames, mode, min_jump)
+    local p = d.P[f]
+    if p == nil or p.seg < 0 then return nil end
+    local x, y = smooth_position(f, p.x, p.y, d.K, frames, mode, min_jump)
+    return x, y, p
+end
+
+-- ═══════════════════════ data file cache ═══════════════════════
+
+local cache = { path = nil, size = -1, data = nil, err = nil, reported = nil }
+
+local function default_path()
+    local appdata = os.getenv("APPDATA") or os.getenv("HOME") or ""
+    return appdata .. "/ScreenRecorder/resolve/latest.csv"
+end
+
+local function load_data(path)
+    if path == nil or path == "" then path = default_path() end
+    local fh = io.open(path, "rb")
+    if not fh then
+        cache.err = "Cursor data not found: " .. path
+        return nil
+    end
+    local size = fh:seek("end")
+    if cache.data and cache.path == path and cache.size == size then
+        fh:close()
+        return cache.data
+    end
+    fh:seek("set", 0)
+    local text = fh:read("*a")
+    fh:close()
+    cache.path, cache.size, cache.data, cache.err = path, size, parse_data(text), nil
+    return cache.data
+end
+
+-- ═══════════════════════ UI ═══════════════════════
+
+local function color_inputs(self, label, id, group, r, g, b)
+    local red = self:AddInput(label, id .. "Red", { ICS_Name = label, LINKID_DataType = "Number", INPID_InputControl = "ColorControl",
+        INP_Default = r, INP_MaxScale = 1.0, IC_ControlGroup = group, IC_ControlID = 0 })
+    local green = self:AddInput("Green", id .. "Green", { LINKID_DataType = "Number", INPID_InputControl = "ColorControl",
+        INP_Default = g, IC_ControlGroup = group, IC_ControlID = 1 })
+    local blue = self:AddInput("Blue", id .. "Blue", { LINKID_DataType = "Number", INPID_InputControl = "ColorControl",
+        INP_Default = b, IC_ControlGroup = group, IC_ControlID = 2 })
+    return red, green, blue
+end
+
+function Create()
+    InDataFile = self:AddInput("Data File", "DataFile", {
+        LINKID_DataType = "Text", INPID_InputControl = "FileControl",
+        FCS_FilterString = "Cursor data (*.csv)|*.csv|", INP_DoNotifyChanged = true })
+    InFrameOffset = self:AddInput("Frame Offset", "FrameOffset", {
+        LINKID_DataType = "Number", INPID_InputControl = "SliderControl", INP_Integer = true,
+        INP_Default = 0, INP_MinScale = -60, INP_MaxScale = 60 })
+
+    InMode = self:AddInput("Smooth Cuts", "Mode", {
+        LINKID_DataType = "Number", INPID_InputControl = "ComboControl", INP_Default = 1, INP_Integer = true,
+        { CCS_AddString = "Off (jump)" }, { CCS_AddString = "Glide across cut" }, { CCS_AddString = "Glide after cut" } })
+    InSmoothFrames = self:AddInput("Smoothing (frames)", "SmoothFrames", {
+        LINKID_DataType = "Number", INPID_InputControl = "SliderControl", INP_Integer = true,
+        INP_Default = 12, INP_MinAllowed = 1, INP_MinScale = 1, INP_MaxScale = 60 })
+    InMinJump = self:AddInput("Ignore Jumps Under (px)", "MinJump", {
+        LINKID_DataType = "Number", INPID_InputControl = "SliderControl",
+        INP_Default = 4, INP_MinAllowed = 0, INP_MaxScale = 100 })
+
+    InCursorSize = self:AddInput("Cursor Size", "CursorSize", {
+        LINKID_DataType = "Number", INPID_InputControl = "SliderControl",
+        INP_Default = 1.0, INP_MinAllowed = 0.05, INP_MinScale = 0.25, INP_MaxScale = 4 })
+    InShadow = self:AddInput("Drop Shadow", "Shadow", {
+        LINKID_DataType = "Number", INPID_InputControl = "CheckboxControl", INP_Default = 1, INP_Integer = true })
+
+    InShowClicks = self:AddInput("Click Ripples", "ShowClicks", {
+        LINKID_DataType = "Number", INPID_InputControl = "CheckboxControl", INP_Default = 1, INP_Integer = true })
+    InClickDuration = self:AddInput("Ripple Duration (s)", "ClickDuration", {
+        LINKID_DataType = "Number", INPID_InputControl = "SliderControl",
+        INP_Default = 0.45, INP_MinAllowed = 0.05, INP_MaxScale = 2 })
+    InLeftR, InLeftG, InLeftB = color_inputs(self, "Left Click Color", "Left", 1, 1.0, 0.70, 0.0)
+    InRightR, InRightG, InRightB = color_inputs(self, "Right Click Color", "Right", 2, 0.18, 0.55, 1.0)
+    InShowHeld = self:AddInput("Show Held Button", "ShowHeld", {
+        LINKID_DataType = "Number", INPID_InputControl = "CheckboxControl", INP_Default = 1, INP_Integer = true })
+
+    OutImage = self:AddOutput("Output", "Output", { LINKID_DataType = "Image", LINK_Main = 1 })
+end
+
+-- ═══════════════════════ drawing ═══════════════════════
+
+-- Arrow outline in cursor pixels, hotspot at (0,0), y down (same shape as the app's overlay renderer).
+local ARROW = { {0, 0}, {0, 17}, {4.1, 13.1}, {6.9, 19.6}, {9.6, 18.4}, {6.9, 12.1}, {12.2, 12.1} }
+
+local function fill(out, shape, r, g, b, a, softness)
+    local ic = ImageChannel(out, 8)
+    ic:SetStyleFill(FillStyle())
+    local cs = ChannelStyle()
+    cs.Color = Pixel({ R = r, G = g, B = b, A = a })
+    if softness and softness > 0 then
+        cs.BlurType = "BT_Gaussian"
+        cs.SoftnessX = softness
+        cs.SoftnessY = softness
+    end
+    ic:ShapeFill(shape)
+    ic:PutToImage("CM_Merge", cs)
+end
+
+local function circle(cx, cy, radius, aspect_x)
+    local sh = Shape()
+    local n = 48
+    for i = 0, n do
+        local t = i / n * 2 * math.pi
+        local x, y = cx + math.cos(t) * radius * aspect_x, cy + math.sin(t) * radius
+        if i == 0 then sh:MoveTo(x, y) else sh:LineTo(x, y) end
+    end
+    sh:Close()
+    return sh
+end
+
+function Process(req)
+    local realwidth, realheight = Width, Height
+    Width = Width / Scale
+    Height = Height / Scale
+    Scale = 1
+
+    local imgattrs = {
+        IMG_Document = self.Comp,
+        { IMG_Channel = "Red" }, { IMG_Channel = "Green" }, { IMG_Channel = "Blue" }, { IMG_Channel = "Alpha" },
+        IMG_Width = Width, IMG_Height = Height,
+        IMG_XScale = XAspect, IMG_YScale = YAspect,
+        IMAT_OriginalWidth = realwidth, IMAT_OriginalHeight = realheight,
+        IMG_Quality = not req:IsQuick(),
+        IMG_MotionBlurQuality = not req:IsNoMotionBlur(),
+    }
+    if not req:IsStampOnly() then imgattrs.IMG_ProxyScale = 1 end
+    if SourceDepth ~= 0 then imgattrs.IMG_Depth = SourceDepth end
+    local out = Image(imgattrs)
+    out:Fill(Pixel({ R = 0, G = 0, B = 0, A = 0 }))
+
+    local d = load_data(InDataFile:GetValue(req).Value)
+    if d == nil then
+        if cache.err and cache.reported ~= cache.err then
+            print("[ScreenRecorder Cursor] " .. cache.err .. "  (run Workspace > Scripts > ScreenRecorder Sync Cursor)")
+            cache.reported = cache.err
+        end
+        OutImage:Set(req, out)
+        return
+    end
+
+    -- Composition frame 0 is the generator's first (untrimmed) frame; the sync script keys data the same way.
+    local attrs = self.Comp:GetAttrs()
+    local comp_start = attrs.COMPN_GlobalStart or 0
+    local f = math.floor(req.Time - comp_start + 0.5) + InFrameOffset:GetValue(req).Value
+
+    local mode = InMode:GetValue(req).Value
+    local frames = InSmoothFrames:GetValue(req).Value
+    local min_jump = InMinJump:GetValue(req).Value
+    local size = InCursorSize:GetValue(req).Value
+
+    -- Shape space: x 0..1 across the width, y from the bottom in width units (0..H/W).
+    local aspect = (Height * YAspect) / (Width * XAspect)
+    local function to_shape(px, py)
+        return px / d.w, (1 - py / d.h) * aspect
+    end
+    local px_x = 1 / d.w                 -- one data pixel in shape units, horizontally
+    local px_y = aspect / d.h            -- and vertically
+
+    local x, y, p = cursor_at(d, f, frames, mode, min_jump)
+
+    -- Held-button disc
+    if x and InShowHeld:GetValue(req).Value == 1 and p.held ~= "" then
+        local sx, sy = to_shape(x, y)
+        local r = 11 * p.s * size * px_y
+        local cr, cg, cb = InLeftR:GetValue(req).Value, InLeftG:GetValue(req).Value, InLeftB:GetValue(req).Value
+        if p.held == "right" then
+            cr, cg, cb = InRightR:GetValue(req).Value, InRightG:GetValue(req).Value, InRightB:GetValue(req).Value
+        end
+        fill(out, circle(sx, sy, r, px_x / px_y), cr, cg, cb, 0.30)
+    end
+
+    -- Click ripples, drawn where the (smoothed) cursor was when the click happened
+    if InShowClicks:GetValue(req).Value == 1 then
+        local dur_frames = InClickDuration:GetValue(req).Value * d.fps
+        for _, c in ipairs(d.C) do
+            local age = f - c.t
+            if age >= 0 and age < dur_frames then
+                local prog = age / dur_frames
+                local eased = 1 - (1 - prog) * (1 - prog)
+                local cx, cy = cursor_at(d, math.floor(c.t), frames, mode, min_jump)
+                if cx == nil then cx, cy = c.x, c.y end
+                local sx, sy = to_shape(cx, cy)
+                local radius = (6 + 22 * eased) * c.s * size * px_y
+                local thick = math.max(1.5, 3.5 * c.s * size * (1 - 0.5 * prog)) * px_y
+                local cr, cg, cb = InLeftR:GetValue(req).Value, InLeftG:GetValue(req).Value, InLeftB:GetValue(req).Value
+                if c.button == "right" then
+                    cr, cg, cb = InRightR:GetValue(req).Value, InRightG:GetValue(req).Value, InRightB:GetValue(req).Value
+                end
+                local ring = circle(sx, sy, radius, px_x / px_y):OutlineOfShape(thick, "OLT_Solid", "OJT_Round", 8)
+                fill(out, ring, cr, cg, cb, 0.9 * (1 - prog))
+            end
+        end
+    end
+
+    -- Arrow: shadow, black outline, white body
+    if x then
+        local k = p.s * size
+        local body = Shape()
+        for i, pt in ipairs(ARROW) do
+            local sx, sy = to_shape(x + pt[1] * k, y + pt[2] * k)
+            if i == 1 then body:MoveTo(sx, sy) else body:LineTo(sx, sy) end
+        end
+        body:Close()
+        local outline_w = math.max(1.0, 1.1 * k) * 2 * px_y
+        if InShadow:GetValue(req).Value == 1 then
+            local shadow = Shape()
+            for i, pt in ipairs(ARROW) do
+                local sx, sy = to_shape(x + (pt[1] + 1.5) * k, y + (pt[2] + 2) * k)
+                if i == 1 then shadow:MoveTo(sx, sy) else shadow:LineTo(sx, sy) end
+            end
+            shadow:Close()
+            fill(out, shadow, 0, 0, 0, 0.35, 0.004 * k)
+        end
+        fill(out, body:OutlineOfShape(outline_w, "OLT_Solid", "OJT_Round", 8), 0, 0, 0, 1)
+        fill(out, body, 1, 1, 1, 1)
+    end
+
+    OutImage:Set(req, out)
+end

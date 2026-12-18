@@ -1,0 +1,46 @@
+{
+	Tools = ordered() {
+		CursorOverlay = MacroOperator {
+			CtrlWZoom = false,
+			NameSet = true,
+			CustomData = { Path = { Map = { ["Setting:"] = "Templates:\\Edit\\Generators\\" } } },
+			Inputs = ordered() {
+				Input1 = InstanceInput { SourceOp = "ScreenRecorderCursor1", Source = "Mode", },
+				Input2 = InstanceInput { SourceOp = "ScreenRecorderCursor1", Source = "SmoothFrames", },
+				Input3 = InstanceInput { SourceOp = "ScreenRecorderCursor1", Source = "MinJump", },
+				Input4 = InstanceInput { SourceOp = "ScreenRecorderCursor1", Source = "CursorSize", },
+				Input5 = InstanceInput { SourceOp = "ScreenRecorderCursor1", Source = "Shadow", },
+				Input6 = InstanceInput { SourceOp = "ScreenRecorderCursor1", Source = "ShowClicks", },
+				Input7 = InstanceInput { SourceOp = "ScreenRecorderCursor1", Source = "ClickDuration", },
+				Input8 = InstanceInput { SourceOp = "ScreenRecorderCursor1", Source = "LeftRed", Name = "Left Click Color", ControlGroup = 1, Default = 1, },
+				Input9 = InstanceInput { SourceOp = "ScreenRecorderCursor1", Source = "LeftGreen", ControlGroup = 1, Default = 0.7, },
+				Input10 = InstanceInput { SourceOp = "ScreenRecorderCursor1", Source = "LeftBlue", ControlGroup = 1, Default = 0, },
+				Input11 = InstanceInput { SourceOp = "ScreenRecorderCursor1", Source = "RightRed", Name = "Right Click Color", ControlGroup = 2, Default = 0.18, },
+				Input12 = InstanceInput { SourceOp = "ScreenRecorderCursor1", Source = "RightGreen", ControlGroup = 2, Default = 0.55, },
+				Input13 = InstanceInput { SourceOp = "ScreenRecorderCursor1", Source = "RightBlue", ControlGroup = 2, Default = 1, },
+				Input14 = InstanceInput { SourceOp = "ScreenRecorderCursor1", Source = "ShowHeld", },
+				Input15 = InstanceInput { SourceOp = "ScreenRecorderCursor1", Source = "FrameOffset", },
+				Input16 = InstanceInput { SourceOp = "ScreenRecorderCursor1", Source = "DataFile", },
+			},
+			Outputs = {
+				MainOutput1 = InstanceOutput { SourceOp = "MediaOut1", Source = "Output", },
+			},
+			ViewInfo = GroupInfo { Pos = { 0, 0 } },
+			Tools = ordered() {
+				ScreenRecorderCursor1 = Fuse.ScreenRecorderCursor {
+					Inputs = {
+						UseFrameFormatSettings = Input { Value = 1, },
+					},
+					ViewInfo = OperatorInfo { Pos = { 0, 0 } },
+				},
+				MediaOut1 = MediaOut {
+					Inputs = {
+						Index = Input { Value = "0", },
+						Input = Input { SourceOp = "ScreenRecorderCursor1", Source = "Output", },
+					},
+					ViewInfo = OperatorInfo { Pos = { 110, 0 } },
+				},
+			},
+		},
+	},
+}
