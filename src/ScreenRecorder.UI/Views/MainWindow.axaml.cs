@@ -25,6 +25,7 @@ public sealed partial class MainWindow : Window, IShell
         ViewModel = new MainViewModel(backend, this, settingsPath, logFile, a => Dispatcher.UIThread.Post(a));
         DataContext = ViewModel;
         InitializeComponent();
+        Title = $"ScreenRecorder {Core.AppVersion.Version}";
         _liveTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(200), DispatcherPriority.Normal, (_, _) => ViewModel.UpdateLive());
         ViewModel.PropertyChanged += (_, e) =>
         {

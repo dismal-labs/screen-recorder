@@ -92,7 +92,7 @@ public sealed partial class MainViewModel : ObservableObject
             try { p.Load(_settings); }
             catch (Exception ex) { Log($"{p.Title} could not be set up: {ex}"); }
         }
-        Log($"ScreenRecorder started on {_backend.Name} (log file: {Activity.LogFile}).");
+        Log($"ScreenRecorder {Core.AppVersion.Display} started on {_backend.Name} (log file: {Activity.LogFile}).");
         foreach (var note in _backend.Capabilities.Notes) Log(note);
         await Task.WhenAll(SetUpEncodersAsync(), Screen.RefreshAsync(), Audio.RefreshAsync(), Cameras.RefreshAsync());
     }

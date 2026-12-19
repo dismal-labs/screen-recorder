@@ -86,7 +86,7 @@ public sealed partial class FfmpegViewModel(IPlatformBackend backend, IShell she
         try
         {
             using var http = new HttpClient { Timeout = Timeout.InfiniteTimeSpan }; // per-step timeouts are in the installer
-            http.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (compatible) ScreenRecorder/1.0");
+            http.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (compatible) ScreenRecorder/" + Core.AppVersion.Version);
             var progress = new Progress<(long Done, long? Total, string Source)>(p =>
             {
                 if (!IsDownloading) return; // late report

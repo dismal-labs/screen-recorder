@@ -197,6 +197,14 @@ dotnet run --project tools/ScreenRecorder.Smoke -f net10.0 -- record --system-au
 
 On Linux, `SCREENRECORDER_BACKEND=x11` or `wayland` overrides the detection.
 
+## Versions and releases
+
+The version is set once, in `Directory.Build.props`. It appears in the title bar, the log, `session.json` (`applicationVersion`, with the commit it was built from), `cursor-overlay --version` and the zip names. To release:
+
+1. Change `<Version>` and add a section to `CHANGELOG.md`. Bump the last number for fixes and the middle one for features.
+2. Merge to `main`, then tag it: `git tag v0.2.0 && git push origin v0.2.0`.
+3. Run `python tools/package.py` to build the zips into `artifacts/release`.
+
 ## Limitations and next steps
 
 * Region capture is limited to one monitor. A region that spans monitors is clipped to the monitor it overlaps most.

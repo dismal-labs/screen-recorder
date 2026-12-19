@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.Globalization;
-using System.Reflection;
 using ScreenRecorder.Core.Audio;
 using ScreenRecorder.Core.Mouse;
 using ScreenRecorder.Core.Session;
@@ -306,7 +305,7 @@ public sealed class RecordingSession : IRecordingSession
         var t0Local = Clock.T0Utc.ToLocalTime();
         var m = new SessionManifest
         {
-            ApplicationVersion = Assembly.GetExecutingAssembly().GetName().Version?.ToString() ?? "",
+            ApplicationVersion = ScreenRecorder.Core.AppVersion.Display,
             Project = _s.Project,
             Machine = Environment.MachineName,
             DurationSeconds = durationSeconds,
