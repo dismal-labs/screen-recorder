@@ -19,7 +19,7 @@
                 <ToggleSwitch IsChecked="{Binding IsEnabled}" />
               </v:SettingRow>
               <StackPanel IsVisible="{Binding IsEnabled}">
-                <v:SettingRow Header="Camera mode" Description="{Binding ModeStatus}">
+                <v:SettingRow Classes="line" Header="Camera mode" Description="{Binding ModeStatus}">
                   <ComboBox Width="340" ItemsSource="{Binding Modes}" SelectedItem="{Binding Mode}" DisplayMemberBinding="{Binding Name, DataType=vm:CameraModeOption}" />
                 </v:SettingRow>
                 <v:SettingRow Header="Recorded size" Description="The picture is scaled to fit if the camera's size differs">
@@ -32,7 +32,7 @@
                   <ComboBox Width="130" IsEditable="True" ItemsSource="{x:Static vm:FrameRates.Common}" Text="{Binding FrameRate}" />
                 </v:SettingRow>
                 <v:SettingRow Header="Encoder" Description="{Binding Encoder.Notes}">
-                  <ComboBox Width="340" ItemsSource="{Binding Catalog.Encoders}" SelectedItem="{Binding Encoder}" ItemTemplate="{StaticResource CodecTemplate}" />
+                  <ComboBox Width="340" ItemsSource="{Binding Catalog.Encoders}" SelectedItem="{Binding Encoder}" ItemTemplate="{StaticResource CodecTemplate}" SelectionBoxItemTemplate="{StaticResource CodecShortTemplate}" />
                 </v:SettingRow>
               </StackPanel>
             </StackPanel>

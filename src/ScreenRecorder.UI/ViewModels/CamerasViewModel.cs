@@ -2,6 +2,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using ScreenRecorder.Core.Session;
 using ScreenRecorder.Core.Video;
+using ScreenRecorder.Recording;
 using ScreenRecorder.UI.Backend;
 
 namespace ScreenRecorder.UI.ViewModels;
@@ -53,7 +54,7 @@ public sealed partial class CameraViewModel : ObservableObject
         ModeStatus = "Reading camera modes…";
         try
         {
-            var modes = await Task.Run(() => _backend.CameraModes(Device));
+            var modes = await Task.Run(() => _backend.CameraModes(Device.Id));
             var options = new List<CameraModeOption> { CameraModeOption.Auto };
             options.AddRange(modes.Select(m => new CameraModeOption(m)));
             var key = _savedModeKey;
@@ -84,7 +85,7 @@ public sealed partial class CameraViewModel : ObservableObject
     public CameraSettings ToSettings() => new()
     {
         DeviceName = Device.Name,
-        SymbolicLink = Device.SymbolicLink,
+        SymbolicLink = Device.Id,
         Width = Width & ~1,
         Height = Height & ~1,
         FrameRate = FrameRate?.Trim() ?? "",
@@ -119,11 +120,11 @@ public sealed partial class CamerasViewModel(IPlatformBackend backend, EncoderCa
             var list = new List<CameraViewModel>();
             foreach (var d in devices)
             {
-                var existing = Cameras.FirstOrDefault(c => c.Device.SymbolicLink == d.SymbolicLink);
+                var existing = Cameras.FirstOrDefault(c => c.Device.Id == d.Id);
                 if (existing is null)
                 {
                     // Settings from older versions only stored the name.
-                    var saved = _saved.FirstOrDefault(c => c.SymbolicLink == d.SymbolicLink)
+                    var saved = _saved.FirstOrDefault(c => c.SymbolicLink == d.Id)
                                 ?? _saved.FirstOrDefault(c => string.IsNullOrEmpty(c.SymbolicLink) && c.DeviceName == d.Name);
                     existing = new CameraViewModel(d, saved ?? new CameraSettings(), saved is not null, catalog, backend, log);
                     existing.PropertyChanged += (_, _) => OnPropertyChanged(nameof(Summary));

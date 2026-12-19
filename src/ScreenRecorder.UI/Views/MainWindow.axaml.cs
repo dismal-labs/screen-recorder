@@ -5,6 +5,7 @@ using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using ScreenRecorder.Core.Mouse;
+using ScreenRecorder.Recording;
 using ScreenRecorder.UI.Backend;
 using ScreenRecorder.UI.ViewModels;
 
@@ -38,7 +39,7 @@ public sealed partial class MainWindow : Window, IShell
         base.OnOpened(e);
         if (_initialized) return; // also raised when shown again after picking a region
         _initialized = true;
-        _hotkey = _backend.RegisterHotkey(WindowHandle, () => Dispatcher.UIThread.Post(ViewModel.OnHotkey));
+        _hotkey = !_backend.Capabilities.GlobalHotkey ? null : _backend.RegisterRecordHotkey(WindowHandle, () => Dispatcher.UIThread.Post(ViewModel.OnHotkey));
         ViewModel.HasHotkey = _hotkey is not null;
         if (_hotkey is null) ViewModel.Activity.Log("The Ctrl+Alt+R hotkey isn't available (another app may be using it).");
         await ViewModel.InitializeAsync();

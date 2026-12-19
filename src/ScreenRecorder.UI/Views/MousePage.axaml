@@ -29,7 +29,7 @@
           <ToggleSwitch IsChecked="{Binding OverlayClicks}" />
         </v:SettingRow>
         <v:SettingRow Header="Format" Description="{Binding OverlayCodec.Notes}">
-          <ComboBox Width="260" ItemsSource="{Binding Catalog.OverlayCodecs}" SelectedItem="{Binding OverlayCodec}" ItemTemplate="{StaticResource CodecTemplate}" />
+          <ComboBox Width="260" ItemsSource="{Binding Catalog.OverlayCodecs}" SelectedItem="{Binding OverlayCodec}" ItemTemplate="{StaticResource CodecTemplate}" SelectionBoxItemTemplate="{StaticResource CodecShortTemplate}" />
         </v:SettingRow>
         <v:SettingRow Header="Render for an older recording" Description="Uses the size, ripples and format above">
           <Button Content="Choose recording…"

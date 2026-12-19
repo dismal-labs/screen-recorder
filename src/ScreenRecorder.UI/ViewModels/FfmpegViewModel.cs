@@ -1,6 +1,7 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using ScreenRecorder.Core.Tools;
+using ScreenRecorder.Recording;
 using ScreenRecorder.UI.Backend;
 
 namespace ScreenRecorder.UI.ViewModels;
@@ -31,7 +32,7 @@ public sealed partial class FfmpegViewModel(IPlatformBackend backend, IShell she
     [ObservableProperty] public partial double Progress { get; set; }
     [ObservableProperty] public partial bool IsProgressUnknown { get; set; }
 
-    public bool CanDownload => backend.Capabilities.DownloadFfmpeg && !IsInstalled && !IsDownloading;
+    public bool CanDownload => FfmpegInstaller.IsSupported && !IsInstalled && !IsDownloading;
 
     /// <summary>Detects again if the path box was edited since the last look.</summary>
     public Task DetectIfChangedAsync() => (ConfiguredPath ?? "") == _detectedFor || IsDownloading ? Detection : DetectAsync();
@@ -56,11 +57,10 @@ public sealed partial class FfmpegViewModel(IPlatformBackend backend, IShell she
         Path = found;
         IsInstalled = found is not null;
         HasProblem = failure is not null;
-        var builtIn = catalog.BuiltInEncoder is not null;
         Status = found is not null ? $"ffmpeg {version} is installed at {found}"
-            : failure is not null ? $"ffmpeg failed to run: {failure}" + (builtIn ? ". The built-in encoders still work." : "")
-            : builtIn ? "Not installed. Recording works without it; it adds the ProRes, FFV1, x264 and NVENC encoders."
-            : "Not installed. It is needed to encode video on this system.";
+            : failure is not null ? $"ffmpeg failed to run: {failure}. The built-in encoders still work."
+            : "Not installed. Recording works without it; it adds more encoders, such as x264, ProRes and FFV1." +
+              (FfmpegInstaller.IsSupported ? "" : "\nTo install it, " + FfmpegInstaller.ManualInstallHint + ".");
         catalog.SetFfmpegAvailable(IsInstalled);
     }
 
@@ -86,7 +86,7 @@ public sealed partial class FfmpegViewModel(IPlatformBackend backend, IShell she
         try
         {
             using var http = new HttpClient { Timeout = Timeout.InfiniteTimeSpan }; // per-step timeouts are in the installer
-            http.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) ScreenRecorder/1.0");
+            http.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (compatible) ScreenRecorder/1.0");
             var progress = new Progress<(long Done, long? Total, string Source)>(p =>
             {
                 if (!IsDownloading) return; // late report
@@ -118,8 +118,7 @@ public sealed partial class FfmpegViewModel(IPlatformBackend backend, IShell she
         await DetectAsync();
         if (problem is null || IsInstalled) return;
         HasProblem = true;
-        Status = $"ffmpeg was not installed: {problem}" +
-                 (OperatingSystem.IsWindows() ? "\nAlternatively, run “winget install Gyan.FFmpeg” in a terminal and restart ScreenRecorder." : "");
+        Status = $"ffmpeg was not installed: {problem}\nTo install it yourself, {FfmpegInstaller.ManualInstallHint}.";
     }
 
     [RelayCommand]

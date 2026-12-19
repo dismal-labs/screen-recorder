@@ -1,5 +1,5 @@
 <Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:v="using:ScreenRecorder.UI.Views" xmlns:vm="using:ScreenRecorder.UI.ViewModels" xmlns:b="using:ScreenRecorder.UI.Backend"
+        xmlns:v="using:ScreenRecorder.UI.Views" xmlns:vm="using:ScreenRecorder.UI.ViewModels" xmlns:r="using:ScreenRecorder.Recording"
         x:Class="ScreenRecorder.UI.Views.MainWindow" x:DataType="vm:MainViewModel"
         Title="ScreenRecorder" Width="1000" Height="760" MinWidth="880" MinHeight="560" WindowStartupLocation="CenterScreen">
   <Window.DataTemplates>
@@ -52,13 +52,15 @@
         <Border Grid.Row="1" Classes="group" IsVisible="{Binding !!Tracks.Count}">
           <ItemsControl ItemsSource="{Binding Tracks}">
             <ItemsControl.ItemTemplate>
-              <DataTemplate x:DataType="b:TrackStatus">
-                <Grid ColumnDefinitions="160,*,Auto" Margin="16,9">
-                  <TextBlock Text="{Binding Id}" />
-                  <TextBlock Grid.Column="1" Classes="muted" FontFeatures="tnum" Text="{Binding Progress}" />
-                  <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="12">
-                    <TextBlock Classes="danger" FontFeatures="tnum" Text="{Binding LateFrames, StringFormat='{}{0} late'}" IsVisible="{Binding LateFrames, Converter={x:Static v:Converters.IsPositive}}" />
-                    <TextBlock Classes="danger" Text="{Binding Error}" MaxWidth="360" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Error}" />
+              <DataTemplate x:DataType="r:TrackStatus">
+                <Grid ColumnDefinitions="*,Auto" Margin="16,9">
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <TextBlock Text="{Binding Id}" />
+                    <TextBlock Classes="muted" Text="{Binding Name}" TextWrapping="NoWrap" />
+                  </StackPanel>
+                  <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="16">
+                    <TextBlock Classes="muted" FontFeatures="tnum" Classes.danger="{Binding LateFrames, Converter={x:Static v:Converters.IsPositive}}" TextAlignment="Right" Text="{Binding Converter={x:Static v:Converters.TrackCount}}" />
+                    <TextBlock Classes="danger" Text="{Binding Error}" IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}" MaxWidth="300" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Error}" />
                   </StackPanel>
                 </Grid>
               </DataTemplate>

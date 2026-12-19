@@ -2,6 +2,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using ScreenRecorder.Core.Overlay;
 using ScreenRecorder.Core.Session;
+using ScreenRecorder.Recording;
 using ScreenRecorder.UI.Backend;
 
 namespace ScreenRecorder.UI.ViewModels;
@@ -17,6 +18,7 @@ public sealed partial class MainViewModel : ObservableObject
     private readonly SemaphoreSlim _dialogGate = new(1, 1);
     private IRecordingSession? _session;
     private CancellationTokenSource? _startCts;
+    private Task _ready = Task.CompletedTask;
     private bool _closing;
 
     public ScreenViewModel Screen { get; }
@@ -55,7 +57,7 @@ public sealed partial class MainViewModel : ObservableObject
     public bool IsBusy => State is RecorderState.Starting or RecorderState.Finishing;
     public string RecordButtonText => State switch
     {
-        RecorderState.Starting => "Starting…",
+        RecorderState.Starting => "Cancel",
         RecorderState.Recording => "Stop recording",
         RecorderState.Finishing => "Finishing…",
         _ => "Start recording",
@@ -68,7 +70,7 @@ public sealed partial class MainViewModel : ObservableObject
         Activity = new ActivityViewModel(logFile, post);
         Catalog = new EncoderCatalog(backend.EncoderPresets);
         Ffmpeg = new FfmpegViewModel(backend, shell, Catalog, Log);
-        Screen = new ScreenViewModel(backend, shell, Catalog);
+        Screen = new ScreenViewModel(backend, shell, Catalog, Log);
         Cameras = new CamerasViewModel(backend, Catalog, Log);
         Audio = new AudioViewModel(backend, Log);
         Mouse = new MouseViewModel(Catalog);
@@ -81,17 +83,24 @@ public sealed partial class MainViewModel : ObservableObject
     private void Log(string message) => Activity.Log(message);
 
     /// <summary>Fills the pages. Called once the window exists, since listing windows needs its handle.</summary>
-    public async Task InitializeAsync()
+    public Task InitializeAsync() => _ready = InitializeCoreAsync();
+
+    private async Task InitializeCoreAsync()
     {
         foreach (var p in Pages)
         {
             try { p.Load(_settings); }
             catch (Exception ex) { Log($"{p.Title} could not be set up: {ex}"); }
         }
-        Log($"ScreenRecorder started (log file: {Activity.LogFile}).");
+        Log($"ScreenRecorder started on {_backend.Name} (log file: {Activity.LogFile}).");
+        foreach (var note in _backend.Capabilities.Notes) Log(note);
+        await Task.WhenAll(SetUpEncodersAsync(), Screen.RefreshAsync(), Audio.RefreshAsync(), Cameras.RefreshAsync());
+    }
+
+    private async Task SetUpEncodersAsync()
+    {
         await Ffmpeg.DetectAsync();
         if (!Ffmpeg.IsInstalled) MoveOffFfmpegPresets();
-        await Cameras.RefreshAsync();
     }
 
     /// <summary>
@@ -105,12 +114,13 @@ public sealed partial class MainViewModel : ObservableObject
             Log("ffmpeg isn't installed, so the cursor overlay will be written as PNG-in-MOV (built in).");
             Mouse.OverlayCodec = Catalog.Overlay(OverlayCodec.PngBuiltin);
         }
-        if (Catalog.BuiltInEncoder is not { } fallback) return;
+        var fallback = Catalog.BuiltInEncoder;
         if (Screen.Encoder?.RequiresFfmpeg == true)
         {
             Log($"ffmpeg isn't installed, so the screen encoder was switched to '{fallback.Name}'.");
             Screen.Encoder = fallback;
         }
+        foreach (var cam in Cameras.Cameras.Where(c => c.Encoder?.RequiresFfmpeg == true)) cam.Encoder = fallback;
         foreach (var cam in _settings.Cameras.Where(c => Catalog.Encoder(c.EncoderPreset).RequiresFfmpeg))
         {
             Log($"ffmpeg isn't installed, so camera '{cam.DeviceName}' now uses '{fallback.Name}'.");
@@ -152,13 +162,25 @@ public sealed partial class MainViewModel : ObservableObject
     /// <summary>The global hotkey: same as the button, and like it ignored while a dialog is open.</summary>
     public void OnHotkey()
     {
-        if (Dialog is null && StartStopCommand.CanExecute(null)) StartStopCommand.Execute(null);
+        if (Dialog is null && State != RecorderState.Starting && StartStopCommand.CanExecute(null)) StartStopCommand.Execute(null);
     }
 
-    private bool CanStartStop => State is RecorderState.Idle or RecorderState.Recording;
+    private bool CanStartStop => State != RecorderState.Finishing;
 
-    [RelayCommand(CanExecute = nameof(CanStartStop))]
-    private Task StartStopAsync() => State == RecorderState.Idle ? StartAsync() : StopAsync();
+    // Concurrent, since pressing it while a start is still waiting (say, for a system picker) cancels that start.
+    [RelayCommand(CanExecute = nameof(CanStartStop), AllowConcurrentExecutions = true)]
+    private Task StartStopAsync()
+    {
+        switch (State)
+        {
+            case RecorderState.Idle: return StartAsync();
+            case RecorderState.Recording: return StopAsync();
+            default:
+                _startCts?.Cancel();
+                LiveHeading = "Cancelling…";
+                return Task.CompletedTask;
+        }
+    }
 
     private async Task StartAsync()
     {
@@ -167,8 +189,10 @@ public sealed partial class MainViewModel : ObservableObject
         TimecodeText = "";
         Tracks = [];
         LiveHeading = "Getting ready…";
+        using var cts = _startCts = new CancellationTokenSource();
         try
         {
+            await _ready.WaitAsync(cts.Token); // the hotkey can be pressed while devices are still being listed
             await Ffmpeg.DetectIfChangedAsync();
             CollectSettings();
             var errors = _settings.Validate(ffmpegAvailable: Ffmpeg.IsInstalled);
@@ -183,11 +207,21 @@ public sealed partial class MainViewModel : ObservableObject
                 return;
             }
             SaveSettings();
+            var missing = await Task.Run(() => _backend.CheckPermissions(_settings), cts.Token);
+            if (missing.Count > 0)
+            {
+                foreach (var m in missing) Log(m);
+                if (!await ShowAsync(new DialogViewModel("Permission needed", string.Join("\n\n", missing), "Record anyway", "Cancel")))
+                {
+                    State = RecorderState.Idle;
+                    return;
+                }
+            }
 
             _session = _backend.CreateSession(_settings, target, Ffmpeg.Path, Log);
-            _startCts = new CancellationTokenSource();
             Log($"Starting session in {_session.Folder}");
-            await _session.StartAsync(_startCts.Token);
+            await _session.StartAsync(cts.Token);
+            cts.Token.ThrowIfCancellationRequested();
             State = RecorderState.Recording;
             UpdateLive();
             Log("Recording.");
@@ -197,14 +231,18 @@ public sealed partial class MainViewModel : ObservableObject
             _session?.Dispose();
             _session = null;
             State = RecorderState.Idle;
+            if (cts.IsCancellationRequested)
+            {
+                StatusText = "Recording cancelled";
+                Log("Start cancelled.");
+                return;
+            }
             StatusText = "Recording did not start";
-            Log("Start failed: " + ex.Message);
-            if (ex is not OperationCanceledException)
-                await ShowAsync(new DialogViewModel("Recording failed to start", ex.Message));
+            Log("Start failed: " + ex);
+            await ShowAsync(new DialogViewModel("Recording failed to start", ex.Message));
         }
         finally
         {
-            _startCts?.Dispose();
             _startCts = null;
         }
     }
@@ -303,13 +341,14 @@ public sealed partial class MainViewModel : ObservableObject
         Tracks = s.Tracks;
         LiveHeading = s.Phase switch
         {
+            _ when _startCts?.IsCancellationRequested == true => LiveHeading,
             RecordingPhase.Countdown => $"Starting in {s.Countdown:0.0} s…",
             RecordingPhase.Recording => "Recording",
             _ => "Getting ready…",
         };
         if (s.Phase != RecordingPhase.Recording) return;
         Clock = s.Elapsed.TotalHours >= 100 ? s.Elapsed.ToString(@"d\.hh\:mm\:ss") : $"{(int)s.Elapsed.TotalHours:00}:{s.Elapsed:mm\\:ss}";
-        TimecodeText = s.Timecode;
+        TimecodeText = s.Timecode ?? "";
     }
 
     [RelayCommand]

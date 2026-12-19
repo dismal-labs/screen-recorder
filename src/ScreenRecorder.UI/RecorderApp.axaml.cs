@@ -2,7 +2,9 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
+using Avalonia.Media;
 using Avalonia.Threading;
+using ScreenRecorder.Recording;
 using ScreenRecorder.UI.Backend;
 using ScreenRecorder.UI.Views;
 
@@ -15,6 +17,11 @@ public sealed class RecorderApp(IPlatformBackend backend) : Application
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ScreenRecorder", "settings.json");
     public static readonly string LogFile = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ScreenRecorder", "logs", "ScreenRecorder.log");
+
+    /// <summary>The app builder for a launcher, which only adds the platform: <c>Configure(backend).UsePlatformDetect()</c>.</summary>
+    public static AppBuilder Configure(IPlatformBackend backend) =>
+        AppBuilder.Configure(() => new RecorderApp(backend)).WithInterFont()
+            .With(new FontManagerOptions { DefaultFamilyName = "fonts:Inter#Inter" }); // the same look everywhere, and Linux may have no default
 
     public override void Initialize() => AvaloniaXamlLoader.Load(this);
 

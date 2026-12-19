@@ -1,0 +1,95 @@
+using ScreenRecorder.Core.Mouse;
+using ScreenRecorder.Core.Session;
+using ScreenRecorder.Core.Video;
+using ScreenRecorder.Recording;
+
+namespace ScreenRecorder.UI.Tests;
+
+internal sealed class FakeBackend : IPlatformBackend
+{
+    public string Name => "Test";
+    public PlatformCapabilities Capabilities { get; set; } = new() { CaptureBorderOption = true, KeepAliveLoopbackOption = true };
+    public IReadOnlyList<EncoderPreset> EncoderPresets { get; set; } = EncoderPreset.Available;
+    public string? Ffmpeg { get; set; }
+    public List<string> Permissions { get; } = [];
+    public FakeSession Session { get; } = new();
+    public Action? Hotkey { get; private set; }
+    public RecordingSettings? Started { get; private set; }
+    public ScreenTarget? Target { get; private set; }
+    public string? OpenedFolder { get; private set; }
+    public bool? Excluded { get; private set; }
+
+    public string? LocateFfmpeg(string? configured) => Ffmpeg;
+    public Task<string> FfmpegVersionAsync(string ffmpeg) => Task.FromResult("7.1");
+
+    public IReadOnlyList<MonitorTarget> Monitors() =>
+    [
+        new(1, @"\\.\DISPLAY1", new RectI(0, 0, 3840, 2160), true, 1.5),
+        new(2, @"\\.\DISPLAY2", new RectI(3840, 0, 1920, 1080), false),
+    ];
+    public List<WindowTarget> OpenWindows { get; } =
+        [new(10, "Avalonia Docs – Getting started", "msedge", true), new(11, "recorder – Visual Studio Code", "Code", false)];
+    public IReadOnlyList<WindowTarget> Windows(nint exclude = 0) => OpenWindows.ToList();
+    public bool WindowExists(WindowTarget window) => OpenWindows.Contains(window);
+    public IReadOnlyList<AudioEndpoint> AudioDevices(bool loopback) => loopback
+        ? [new("out1", "Speakers (Realtek Audio)", true, true), new("out2", "Headphones (USB DAC)", true, false)]
+        : [new("in1", "Microphone (Shure MV7)", false, true), new("in2", "Line In (Realtek Audio)", false, false)];
+    public List<CameraDevice> CameraList { get; } = [new("Logitech BRIO", "cam1"), new("Elgato Cam Link 4K", "cam2")];
+    public IReadOnlyList<CameraDevice> Cameras() => CameraList.ToList();
+    public IReadOnlyList<CameraMode> CameraModes(string deviceId) => [new("MJPG", 1920, 1080, 60, 1), new("NV12", 1280, 720, 30, 1)];
+
+    public IDisposable? RegisterRecordHotkey(nint window, Action pressed) { Hotkey = pressed; return new MemoryStream(); }
+    public void SetExcludedFromCapture(nint window, bool excluded) => Excluded = excluded;
+    public IReadOnlyList<string> CheckPermissions(RecordingSettings settings) => Permissions;
+    public void OpenFolder(string path) => OpenedFolder = path;
+    public IRecordingSession CreateSession(RecordingSettings settings, ScreenTarget? target, string? ffmpeg, Action<string> log)
+    {
+        (Started, Target) = (settings, target);
+        return Session;
+    }
+
+    public IScreenSource OpenScreen(ScreenCaptureRequest request, CancellationToken ct) => throw new NotSupportedException();
+    public ICameraSource OpenCamera(CameraRequest request) => throw new NotSupportedException();
+    public IAudioCapture OpenAudio(AudioRequest request) => throw new NotSupportedException();
+    public IMouseSource CreateMouseSource(IScreenSource screen) => throw new NotSupportedException();
+    public IVideoFrameSink CreateNativeEncoder(MovOutputJob job, EncoderPreset preset, Action<string> log) => throw new NotSupportedException();
+    public string ProbeNativeEncoder(MovOutputJob job, EncoderPreset preset, Action<string> log) => throw new NotSupportedException();
+    public IDisposable? RaiseTimerResolution() => null;
+    public void Dispose() { }
+}
+
+internal sealed class FakeSession : IRecordingSession
+{
+    public string Folder => Path.Combine(Path.GetTempPath(), "2026-12-19_14-05-12 Demo");
+    /// <summary>When set, StartAsync waits for it, like a system picker dialog would.</summary>
+    public TaskCompletionSource? StartGate { get; set; }
+    public Exception? StartError { get; set; }
+    public Exception? StopError { get; set; }
+    public int Stops { get; private set; }
+    public bool Disposed { get; private set; }
+    public RecordingPhase Phase { get; set; } = RecordingPhase.Recording;
+
+    public async Task StartAsync(CancellationToken ct)
+    {
+        if (StartGate is not null) await StartGate.Task.WaitAsync(ct);
+        if (StartError is not null) throw StartError;
+    }
+
+    public Task<SessionManifest> StopAsync(IProgress<string>? progress = null)
+    {
+        Stops++;
+        return StopError is not null ? Task.FromException<SessionManifest>(StopError)
+            : Task.FromResult(new SessionManifest { DurationSeconds = 754, Tracks = [new() { Id = "screen", Kind = "video", Role = "screen", File = "screen.mov" }] });
+    }
+
+    public RecordingStatus Status() => new(Phase, 1.2, new TimeSpan(0, 12, 34), "14:17:46:21",
+    [
+        new("screen", TrackKind.Video, "DISPLAY1 3840x2160", 45261, 0, null),
+        new("camera-1", TrackKind.Video, "Logitech BRIO", 22630, 4, null),
+        new("audio-1", TrackKind.Audio, "Speakers (Realtek Audio)", 36208800, 0, null),
+        new("audio-2", TrackKind.Audio, "Microphone (Shure MV7)", 36208800, 0, null),
+        new("mouse", TrackKind.Mouse, "mouse.csv", 91204, 0, null),
+    ]);
+
+    public void Dispose() => Disposed = true;
+}

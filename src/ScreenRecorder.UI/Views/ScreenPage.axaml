@@ -18,7 +18,7 @@
             <TextBlock Classes="muted" FontSize="12" Text="Everything on one monitor" />
           </StackPanel>
         </RadioButton>
-        <RadioButton Classes="tile" GroupName="Source" IsChecked="{Binding IsWindow}" IsVisible="{Binding Capabilities.WindowCapture}" AutomationProperties.Name="Window">
+        <RadioButton Classes="tile" GroupName="Source" IsChecked="{Binding IsWindow}" AutomationProperties.Name="Window">
           <StackPanel Spacing="8">
             <Path Classes="icon" Data="{StaticResource IconWindow}" HorizontalAlignment="Left" />
             <TextBlock Text="Window" FontWeight="SemiBold" />
@@ -48,7 +48,7 @@
                   </DataTemplate>
                 </ComboBox.ItemTemplate>
               </ComboBox>
-              <Button Command="{Binding RefreshCommand}" ToolTip.Tip="Refresh" AutomationProperties.Name="Refresh monitors">
+              <Button Classes="refresh" Command="{Binding RefreshCommand}" ToolTip.Tip="Refresh" AutomationProperties.Name="Refresh monitors">
                 <Path Classes="icon" Data="{StaticResource IconRefresh}" />
               </Button>
             </StackPanel>
@@ -65,7 +65,7 @@
                   </DataTemplate>
                 </ComboBox.ItemTemplate>
               </ComboBox>
-              <Button Command="{Binding RefreshCommand}" ToolTip.Tip="Refresh" AutomationProperties.Name="Refresh windows">
+              <Button Classes="refresh" Command="{Binding RefreshCommand}" ToolTip.Tip="Refresh" AutomationProperties.Name="Refresh windows">
                 <Path Classes="icon" Data="{StaticResource IconRefresh}" />
               </Button>
             </StackPanel>
@@ -74,13 +74,13 @@
             <v:SettingRow Header="Area" Description="Must fit on one monitor">
               <Button Content="Draw on screen…" Command="{Binding SelectRegionCommand}" />
             </v:SettingRow>
-            <v:SettingRow Header="Position" Description="Left and top, in physical pixels">
+            <v:SettingRow Header="Position" Description="{Binding PositionHint}">
               <StackPanel Orientation="Horizontal" Spacing="8">
                 <NumericUpDown Value="{Binding RegionX}" Minimum="-32768" Maximum="32767" AutomationProperties.Name="Left" />
                 <NumericUpDown Value="{Binding RegionY}" Minimum="-32768" Maximum="32767" AutomationProperties.Name="Top" />
               </StackPanel>
             </v:SettingRow>
-            <v:SettingRow Header="Size" Description="Width and height, in physical pixels">
+            <v:SettingRow Header="Size" Description="{Binding SizeHint}">
               <StackPanel Orientation="Horizontal" Spacing="8">
                 <NumericUpDown Value="{Binding RegionWidth}" Minimum="16" Maximum="16384" Increment="2" AutomationProperties.Name="Width" />
                 <NumericUpDown Value="{Binding RegionHeight}" Minimum="16" Maximum="16384" Increment="2" AutomationProperties.Name="Height" />
@@ -97,7 +97,7 @@
             <ComboBox Width="130" IsEditable="True" ItemsSource="{x:Static vm:FrameRates.Common}" Text="{Binding FrameRate}" />
           </v:SettingRow>
           <v:SettingRow Header="Encoder" Description="{Binding Encoder.Notes}">
-            <ComboBox Width="340" ItemsSource="{Binding Catalog.Encoders}" SelectedItem="{Binding Encoder}" ItemTemplate="{StaticResource CodecTemplate}" />
+            <ComboBox Width="340" ItemsSource="{Binding Catalog.Encoders}" SelectedItem="{Binding Encoder}" ItemTemplate="{StaticResource CodecTemplate}" SelectionBoxItemTemplate="{StaticResource CodecShortTemplate}" />
           </v:SettingRow>
           <v:SettingRow Header="Extra ffmpeg arguments" Description="Added to the preset's output options" IsVisible="{Binding Encoder.RequiresFfmpeg, FallbackValue=False}">
             <TextBox Width="340" Text="{Binding ExtraArgs}" PlaceholderText="-crf 12" FontFamily="{StaticResource MonoFont}" />
@@ -105,7 +105,7 @@
           <v:SettingRow Header="Burn the cursor into the video" Description="Leave off to restyle, smooth or hide the cursor while editing">
             <ToggleSwitch IsChecked="{Binding BurnInCursor}" />
           </v:SettingRow>
-          <v:SettingRow Header="Hide the yellow capture border" Description="Windows 11 only" IsVisible="{Binding Capabilities.HideCaptureBorder}">
+          <v:SettingRow Header="Hide the yellow capture border" Description="Windows 11 only" IsVisible="{Binding Capabilities.CaptureBorderOption}">
             <ToggleSwitch IsChecked="{Binding HideCaptureBorder}" />
           </v:SettingRow>
         </StackPanel>

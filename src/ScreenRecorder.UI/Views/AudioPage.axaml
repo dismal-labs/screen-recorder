@@ -17,7 +17,7 @@
       <TextBlock Classes="muted" VerticalAlignment="Center" Text="Each device is recorded to its own WAV file." />
     </DockPanel>
 
-    <StackPanel IsVisible="{Binding Capabilities.SystemAudio}">
+    <StackPanel>
       <TextBlock Classes="section" Text="System audio" />
       <Border Classes="group" Padding="0,6">
         <Panel>
@@ -44,7 +44,7 @@
         <v:SettingRow Header="Latency compensation" Description="Milliseconds. Shifts all audio against the video.">
           <NumericUpDown Value="{Binding LatencyMs}" Minimum="-500" Maximum="500" />
         </v:SettingRow>
-        <v:SettingRow Header="Keep system audio clocked" Description="Plays inaudible silence so quiet passages keep exact timing" IsVisible="{Binding Capabilities.SystemAudio}">
+        <v:SettingRow Header="Keep system audio clocked" Description="Plays inaudible silence so quiet passages keep exact timing" IsVisible="{Binding Capabilities.KeepAliveLoopbackOption}">
           <ToggleSwitch IsChecked="{Binding KeepAlive}" />
         </v:SettingRow>
       </StackPanel>

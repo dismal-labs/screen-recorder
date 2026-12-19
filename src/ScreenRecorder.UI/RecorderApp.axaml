@@ -15,6 +15,17 @@
           <SolidColorBrush x:Key="RecordHoverBrush" Color="#B52525" />
           <SolidColorBrush x:Key="DangerTextBrush" Color="#B52525" />
           <SolidColorBrush x:Key="ScrimBrush" Color="#661B1F27" />
+          <!-- Fluent theme overrides -->
+          <SolidColorBrush x:Key="TextControlBorderBrush" Color="#858D9B" />
+          <SolidColorBrush x:Key="ComboBoxBorderBrush" Color="#858D9B" />
+          <SolidColorBrush x:Key="ComboBoxBackground" Color="#FFFFFF" />
+          <SolidColorBrush x:Key="TextControlBackground" Color="#FFFFFF" />
+          <SolidColorBrush x:Key="RepeatButtonBorderBrush" Color="#858D9B" />
+          <SolidColorBrush x:Key="ButtonBackground" Color="#E6E9EE" />
+          <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="#DADEE5" />
+          <SolidColorBrush x:Key="ButtonBackgroundPressed" Color="#CED3DC" />
+          <SolidColorBrush x:Key="ToggleSwitchStrokeOff" Color="#858D9B" />
+          <SolidColorBrush x:Key="CheckBoxCheckBackgroundStrokeUnchecked" Color="#858D9B" />
         </ResourceDictionary>
         <ResourceDictionary x:Key="Dark">
           <SolidColorBrush x:Key="WindowBrush" Color="#16181D" />
@@ -28,9 +39,21 @@
           <SolidColorBrush x:Key="RecordHoverBrush" Color="#BD2B2B" />
           <SolidColorBrush x:Key="DangerTextBrush" Color="#FF8A84" />
           <SolidColorBrush x:Key="ScrimBrush" Color="#A6000000" />
+          <SolidColorBrush x:Key="TextControlBorderBrush" Color="#6C7482" />
+          <SolidColorBrush x:Key="ComboBoxBorderBrush" Color="#6C7482" />
+          <SolidColorBrush x:Key="ComboBoxBackground" Color="#191C21" />
+          <SolidColorBrush x:Key="TextControlBackground" Color="#191C21" />
+          <SolidColorBrush x:Key="RepeatButtonBorderBrush" Color="#6C7482" />
+          <SolidColorBrush x:Key="ButtonBackground" Color="#2C313A" />
+          <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="#363C47" />
+          <SolidColorBrush x:Key="ButtonBackgroundPressed" Color="#404754" />
+          <SolidColorBrush x:Key="ToggleSwitchStrokeOff" Color="#6C7482" />
+          <SolidColorBrush x:Key="CheckBoxCheckBackgroundStrokeUnchecked" Color="#6C7482" />
         </ResourceDictionary>
       </ResourceDictionary.ThemeDictionaries>
 
+      <CornerRadius x:Key="ControlCornerRadius">6</CornerRadius>
+      <CornerRadius x:Key="OverlayCornerRadius">8</CornerRadius>
       <FontFamily x:Key="MonoFont">Cascadia Mono, Consolas, Menlo, DejaVu Sans Mono, monospace</FontFamily>
 
       <!-- 24 × 24 line icons, drawn with a stroke -->

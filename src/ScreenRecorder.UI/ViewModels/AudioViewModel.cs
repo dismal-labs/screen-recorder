@@ -2,6 +2,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using ScreenRecorder.Core.Audio;
 using ScreenRecorder.Core.Session;
+using ScreenRecorder.Recording;
 using ScreenRecorder.UI.Backend;
 
 namespace ScreenRecorder.UI.ViewModels;
@@ -17,8 +18,9 @@ public sealed partial class AudioDeviceViewModel(AudioEndpoint endpoint, bool en
 public sealed partial class AudioViewModel(IPlatformBackend backend, Action<string> log) : PageViewModel("Audio", "IconAudio")
 {
     private List<AudioDeviceSelection> _saved = [];
+    private bool _listed;
 
-    public BackendCapabilities Capabilities => backend.Capabilities;
+    public PlatformCapabilities Capabilities => backend.Capabilities;
     public IReadOnlyList<string> SampleFormats { get; } = ["32-bit float", "24-bit PCM", "16-bit PCM"]; // index = OutputSampleFormat
 
     [ObservableProperty] public partial IReadOnlyList<AudioDeviceViewModel> Outputs { get; set; } = [];
@@ -39,21 +41,22 @@ public sealed partial class AudioViewModel(IPlatformBackend backend, Action<stri
     }
 
     [RelayCommand]
-    public void Refresh()
+    public async Task RefreshAsync()
     {
         try
         {
-            if (Capabilities.SystemAudio) Outputs = List(render: true, Outputs);
-            Inputs = List(render: false, Inputs);
+            Outputs = Merge(await Task.Run(() => backend.AudioDevices(loopback: true)), loopback: true, Outputs);
+            Inputs = Merge(await Task.Run(() => backend.AudioDevices(loopback: false)), loopback: false, Inputs);
+            _listed = true;
         }
         catch (Exception ex) { log("Audio device enumeration failed: " + ex.Message); }
     }
 
-    private List<AudioDeviceViewModel> List(bool render, IReadOnlyList<AudioDeviceViewModel> current) =>
-        backend.AudioDevices(render).Select(d =>
+    private List<AudioDeviceViewModel> Merge(IReadOnlyList<AudioEndpoint> devices, bool loopback, IReadOnlyList<AudioDeviceViewModel> current) =>
+        devices.Select(d =>
         {
             var on = current.FirstOrDefault(c => c.Endpoint.Id == d.Id)?.IsEnabled
-                     ?? _saved.Any(s => s.DeviceId == d.Id && s.Loopback == render);
+                     ?? _saved.Any(s => s.DeviceId == d.Id && s.Loopback == loopback);
             var vm = new AudioDeviceViewModel(d, on);
             vm.PropertyChanged += (_, _) => OnPropertyChanged(nameof(Summary));
             return vm;
@@ -65,12 +68,11 @@ public sealed partial class AudioViewModel(IPlatformBackend backend, Action<stri
         SampleFormat = (int)s.Audio.SampleFormat;
         KeepAlive = s.Audio.KeepAliveLoopback;
         LatencyMs = s.Audio.LatencyCompensationMs;
-        Refresh();
     }
 
     public override void Save(RecordingSettings s)
     {
-        s.Audio.Devices = Enabled.Select(d => new AudioDeviceSelection { DeviceId = d.Endpoint.Id, Name = d.Name, Loopback = d.Endpoint.IsRender }).ToList();
+        if (_listed) s.Audio.Devices = Enabled.Select(d => new AudioDeviceSelection { DeviceId = d.Endpoint.Id, Name = d.Name, Loopback = Outputs.Contains(d) }).ToList();
         s.Audio.SampleFormat = (OutputSampleFormat)Math.Max(0, SampleFormat);
         s.Audio.KeepAliveLoopback = KeepAlive;
         s.Audio.LatencyCompensationMs = LatencyMs;

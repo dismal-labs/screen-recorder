@@ -17,7 +17,7 @@
         <v:SettingRow Header="Write an editor timeline" Description="timeline.otio opens with all tracks in place">
           <ToggleSwitch IsChecked="{Binding WriteOtio}" />
         </v:SettingRow>
-        <v:SettingRow Header="Hide ScreenRecorder from recordings" IsVisible="{Binding Capabilities.ExcludeFromCapture}">
+        <v:SettingRow Header="Hide ScreenRecorder from recordings" IsVisible="{Binding Capabilities.ExcludeOwnWindow}">
           <ToggleSwitch IsChecked="{Binding ExcludeWindow}" />
         </v:SettingRow>
       </StackPanel>

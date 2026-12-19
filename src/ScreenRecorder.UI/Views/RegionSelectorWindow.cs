@@ -90,7 +90,7 @@ public sealed class RegionSelectorWindow : Window
 
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
-        if (_start is { } s && e.InitialPressMouseButton == MouseButton.Left)
+        if (_start is { } s && e.InitialPressMouseButton == Avalonia.Input.MouseButton.Left)
         {
             _current = Clamp(e.GetPosition(this));
             var r = ToPhysical(s, _current);

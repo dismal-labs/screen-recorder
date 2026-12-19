@@ -13,7 +13,7 @@ public sealed partial class MouseViewModel(EncoderCatalog catalog) : PageViewMod
     [ObservableProperty] public partial bool RenderOverlay { get; set; }
     [ObservableProperty] public partial double OverlayScale { get; set; }
     [ObservableProperty] public partial bool OverlayClicks { get; set; }
-    [ObservableProperty] public partial OverlayCodecOption? OverlayCodec { get; set; }
+    [ObservableProperty] public partial OverlayCodecOption? OverlayCodec { get; set; } = catalog.OverlayCodecs[0];
 
     public override string Summary => !IsEnabled ? "Off" : RenderOverlay ? "Track and cursor video" : "Track only";
 

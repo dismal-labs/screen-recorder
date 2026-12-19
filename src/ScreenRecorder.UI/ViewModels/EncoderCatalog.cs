@@ -8,6 +8,8 @@ namespace ScreenRecorder.UI.ViewModels;
 public partial class CodecOption(string name, string notes, bool requiresFfmpeg) : ObservableObject
 {
     public string Name { get; } = name;
+    /// <summary>Without the remark in parentheses.</summary>
+    public string ShortName { get; } = name.Split(" (")[0];
     public string Notes { get; } = notes;
     public bool RequiresFfmpeg { get; } = requiresFfmpeg;
     [ObservableProperty] public partial bool NeedsFfmpeg { get; set; } = requiresFfmpeg;
@@ -38,9 +40,10 @@ public sealed class EncoderCatalog
 
     public EncoderCatalog(IReadOnlyList<EncoderPreset> presets) => Encoders = presets.Select(p => new EncoderOption(p)).ToList();
 
-    public EncoderOption Encoder(string? id) => Encoders.FirstOrDefault(e => e.Preset.Id == id) ?? Encoders[0];
-    /// <summary>First encoder that works without ffmpeg; null where every encoder needs it.</summary>
-    public EncoderOption? BuiltInEncoder => Encoders.FirstOrDefault(e => !e.RequiresFfmpeg);
+    public EncoderOption Encoder(string? id) => Find(id) ?? Find(EncoderPreset.Default.Id) ?? Encoders[0];
+    private EncoderOption? Find(string? id) => Encoders.FirstOrDefault(e => e.Preset.Id == id);
+    /// <summary>The default when ffmpeg isn't installed (the list starts with the best one for this OS).</summary>
+    public EncoderOption BuiltInEncoder => Encoders.First(e => !e.RequiresFfmpeg);
     public OverlayCodecOption Overlay(OverlayCodec codec) => OverlayCodecs.First(c => c.Codec == codec);
 
     public void SetFfmpegAvailable(bool available)

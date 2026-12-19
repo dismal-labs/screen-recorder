@@ -2,30 +2,35 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using ScreenRecorder.Core.Mouse;
 using ScreenRecorder.Core.Session;
+using ScreenRecorder.Recording;
 using ScreenRecorder.UI.Backend;
 
 namespace ScreenRecorder.UI.ViewModels;
 
 public sealed record MonitorOption(MonitorTarget Target)
 {
-    public string Name => Target.DeviceName.Replace(@"\\.\", "") + (Target.IsPrimary ? " (primary)" : "");
-    public string Detail => $"{Target.Bounds.Width} × {Target.Bounds.Height} at {Target.Bounds.X}, {Target.Bounds.Y}";
+    public string Name => Target.Label ?? Target.DeviceName.Replace(@"\\.\", "") + (Target.IsPrimary ? " (primary)" : "");
+    public string Detail => Target.Label is not null ? "" : $"{Target.Bounds.Width} × {Target.Bounds.Height} at {Target.Bounds.X}, {Target.Bounds.Y}";
     public override string ToString() => $"{Name}, {Detail}";
 }
 
 public sealed record WindowOption(WindowTarget Target)
 {
-    public string Name => Target.Title;
-    public string Detail => Target.ProcessName;
+    public string Name => Target.Label ?? Target.Title;
+    public string Detail => Target.Label is not null ? "" : Target.ProcessName;
     public override string ToString() => $"{Name}, {Detail}";
 }
 
-public sealed partial class ScreenViewModel(IPlatformBackend backend, IShell shell, EncoderCatalog catalog) : PageViewModel("Screen", "IconScreen")
+public sealed partial class ScreenViewModel(IPlatformBackend backend, IShell shell, EncoderCatalog catalog, Action<string> log) : PageViewModel("Screen", "IconScreen")
 {
     private string? _savedMonitor;
+    private bool _listed;
 
     public EncoderCatalog Catalog => catalog;
-    public BackendCapabilities Capabilities => backend.Capabilities;
+    public PlatformCapabilities Capabilities => backend.Capabilities;
+    public string RegionUnits => Capabilities.RegionInPixels ? "physical pixels" : "points";
+    public string PositionHint => $"Left and top, in {RegionUnits}";
+    public string SizeHint => $"Width and height, in {RegionUnits}";
 
     [ObservableProperty] public partial bool IsEnabled { get; set; } = true;
 
@@ -49,7 +54,7 @@ public sealed partial class ScreenViewModel(IPlatformBackend backend, IShell she
     [ObservableProperty] public partial int RegionHeight { get; set; } = 720;
 
     [ObservableProperty] public partial string? FrameRate { get; set; } = "60";
-    [ObservableProperty] public partial EncoderOption? Encoder { get; set; }
+    [ObservableProperty] public partial EncoderOption? Encoder { get; set; } = catalog.Encoder(null);
     [ObservableProperty] public partial bool BurnInCursor { get; set; }
     [ObservableProperty] public partial bool HideCaptureBorder { get; set; }
     [ObservableProperty] public partial string? ExtraArgs { get; set; }
@@ -64,28 +69,35 @@ public sealed partial class ScreenViewModel(IPlatformBackend backend, IShell she
     partial void OnSourceChanged(CaptureSourceKind value)
     {
         // Open windows change all the time, so list them again when the user turns to them.
-        if (value == CaptureSourceKind.Window) RefreshWindows();
+        if (value == CaptureSourceKind.Window && _listed) _ = RefreshWindowsAsync();
     }
 
     [RelayCommand]
-    public void Refresh()
+    public async Task RefreshAsync()
     {
-        RefreshMonitors();
-        RefreshWindows();
+        _listed = true;
+        await RefreshMonitorsAsync();
+        await RefreshWindowsAsync();
     }
 
-    private void RefreshMonitors()
+    private async Task RefreshMonitorsAsync()
     {
+        IReadOnlyList<MonitorTarget> found;
+        try { found = await Task.Run(backend.Monitors); }
+        catch (Exception ex) { log("Monitors could not be listed: " + ex.Message); return; }
         var wanted = Monitor?.Target.DeviceName ?? _savedMonitor;
-        Monitors = backend.Monitors().Select(m => new MonitorOption(m)).ToList();
+        Monitors = found.Select(m => new MonitorOption(m)).ToList();
         Monitor = Monitors.FirstOrDefault(m => m.Target.DeviceName == wanted) ?? Monitors.FirstOrDefault();
     }
 
-    private void RefreshWindows()
+    private async Task RefreshWindowsAsync()
     {
-        if (!Capabilities.WindowCapture) return;
+        IReadOnlyList<WindowTarget> found;
+        var own = shell.WindowHandle;
+        try { found = await Task.Run(() => backend.Windows(own)); }
+        catch (Exception ex) { log("Windows could not be listed: " + ex.Message); return; }
         var wanted = Window?.Target.Handle;
-        Windows = backend.Windows(shell.WindowHandle).Select(w => new WindowOption(w)).ToList();
+        Windows = found.Select(w => new WindowOption(w)).ToList();
         Window = Windows.FirstOrDefault(w => w.Target.Handle == wanted) ?? Windows.FirstOrDefault(w => w.Target.IsBrowser) ?? Windows.FirstOrDefault();
     }
 
@@ -104,9 +116,8 @@ public sealed partial class ScreenViewModel(IPlatformBackend backend, IShell she
         _savedMonitor = v.MonitorDevice;
         Source = v.Source switch
         {
-            CaptureSourceKind.Window when Capabilities.WindowCapture => v.Source,
-            CaptureSourceKind.Region when Capabilities.RegionCapture => v.Source,
-            _ => CaptureSourceKind.Monitor,
+            CaptureSourceKind.Region when !Capabilities.RegionCapture => CaptureSourceKind.Monitor,
+            var kind => kind,
         };
         (RegionX, RegionY, RegionWidth, RegionHeight) = (v.RegionX, v.RegionY, v.RegionWidth, v.RegionHeight);
         FrameRate = v.FrameRate;
@@ -114,7 +125,6 @@ public sealed partial class ScreenViewModel(IPlatformBackend backend, IShell she
         BurnInCursor = v.CaptureCursor;
         HideCaptureBorder = v.HideCaptureBorder;
         ExtraArgs = v.ExtraFfmpegArgs;
-        Refresh();
     }
 
     public override void Save(RecordingSettings s)
@@ -122,7 +132,7 @@ public sealed partial class ScreenViewModel(IPlatformBackend backend, IShell she
         var v = s.Screen;
         v.Enabled = IsEnabled;
         v.Source = Source;
-        v.MonitorDevice = Monitor?.Target.DeviceName;
+        v.MonitorDevice = Monitor?.Target.DeviceName ?? _savedMonitor;
         (v.RegionX, v.RegionY, v.RegionWidth, v.RegionHeight) = (RegionX, RegionY, RegionWidth, RegionHeight);
         v.FrameRate = FrameRate?.Trim() ?? "";
         v.EncoderPreset = (Encoder ?? catalog.Encoders[0]).Preset.Id;

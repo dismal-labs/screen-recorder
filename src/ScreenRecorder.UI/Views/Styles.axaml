@@ -3,7 +3,16 @@
   <Styles.Resources>
     <DataTemplate x:Key="CodecTemplate" x:DataType="vm:CodecOption">
       <StackPanel Orientation="Horizontal" Spacing="8">
-        <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+        <TextBlock Text="{Binding Name}" />
+        <Border Classes="tag" IsVisible="{Binding NeedsFfmpeg}">
+          <TextBlock Text="needs ffmpeg" />
+        </Border>
+      </StackPanel>
+    </DataTemplate>
+    <!-- In the closed box; the details are in the row's description -->
+    <DataTemplate x:Key="CodecShortTemplate" x:DataType="vm:CodecOption">
+      <StackPanel Orientation="Horizontal" Spacing="8">
+        <TextBlock Text="{Binding ShortName}" />
         <Border Classes="tag" IsVisible="{Binding NeedsFfmpeg}">
           <TextBlock Text="needs ffmpeg" />
         </Border>
@@ -56,7 +65,7 @@
     <Setter Property="Focusable" Value="False" />
     <Setter Property="Template">
       <ControlTemplate>
-        <Border BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,0,0,1" Margin="0,0,0,-1" Padding="16,11" MinHeight="56">
+        <Border BorderBrush="{DynamicResource LineBrush}" BorderThickness="{TemplateBinding BorderThickness}" Padding="16,11" MinHeight="56">
           <Grid ColumnDefinitions="*,Auto" ColumnSpacing="20">
             <StackPanel VerticalAlignment="Center" Spacing="2">
               <TextBlock Text="{TemplateBinding Header}" TextWrapping="Wrap" />
@@ -71,10 +80,32 @@
     </Setter>
   </Style>
 
+  <!-- A line above every row but the first -->
+  <Style Selector="StackPanel > v|SettingRow:nth-child(n+2)">
+    <Setter Property="BorderThickness" Value="0,1,0,0" />
+  </Style>
+  <Style Selector="v|SettingRow.line">
+    <Setter Property="BorderThickness" Value="0,1,0,0" />
+  </Style>
+
   <Style Selector="ToggleSwitch">
+    <Setter Property="Margin" Value="0,0,-12,0" /> <!-- the template reserves space for text after the switch -->
     <Setter Property="OnContent" Value="{x:Null}" />
     <Setter Property="OffContent" Value="{x:Null}" />
     <Setter Property="MinWidth" Value="0" />
+  </Style>
+  <Style Selector="StackPanel > Button, DockPanel > Button">
+    <Setter Property="MinHeight" Value="32" />
+    <Setter Property="Padding" Value="12,4" />
+  </Style>
+  <Style Selector="v|SettingRow > Button">
+    <Setter Property="MinHeight" Value="32" />
+    <Setter Property="Padding" Value="12,4" />
+  </Style>
+  <Style Selector="Button.refresh">
+    <Setter Property="Width" Value="32" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
   </Style>
   <Style Selector="NumericUpDown">
     <Setter Property="Width" Value="130" />
@@ -85,10 +116,14 @@
     <Setter Property="Width" Value="20" />
     <Setter Property="Height" Value="20" />
     <Setter Property="Stretch" Value="Uniform" />
-    <Setter Property="Stroke" Value="{Binding $parent[ContentPresenter].Foreground, FallbackValue={x:Null}}" />
+    <Setter Property="Stroke" Value="{Binding $self.(TextElement.Foreground)}" />
     <Setter Property="StrokeThickness" Value="1.6" />
     <Setter Property="StrokeJoin" Value="Round" />
     <Setter Property="StrokeLineCap" Value="Round" />
+  </Style>
+  <Style Selector="Button.refresh Path.icon">
+    <Setter Property="Width" Value="16" />
+    <Setter Property="Height" Value="16" />
   </Style>
 
   <!-- Sidebar -->

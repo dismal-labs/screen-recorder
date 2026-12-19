@@ -4,8 +4,10 @@
     <Project Path="src/ScreenRecorder.Core/ScreenRecorder.Core.csproj" />
     <Project Path="src/ScreenRecorder.Recording/ScreenRecorder.Recording.csproj" />
     <Project Path="src/ScreenRecorder.Overlay/ScreenRecorder.Overlay.csproj" />
+    <Project Path="src/ScreenRecorder.UI/ScreenRecorder.UI.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/ScreenRecorder.Core.Tests/ScreenRecorder.Core.Tests.csproj" />
+    <Project Path="tests/ScreenRecorder.UI.Tests/ScreenRecorder.UI.Tests.csproj" />
   </Folder>
 </Solution>
