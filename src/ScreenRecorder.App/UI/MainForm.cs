@@ -4,6 +4,7 @@ using System.Globalization;
 using NAudio.CoreAudioApi;
 using ScreenRecorder.App.Audio;
 using ScreenRecorder.App.Capture;
+using ScreenRecorder.App.MediaFoundation;
 using ScreenRecorder.App.Native;
 using ScreenRecorder.App.Recording;
 using ScreenRecorder.Core.Audio;
@@ -30,8 +31,9 @@ public sealed class MainForm : Form
 
     private List<MonitorTarget> _monitors = [];
     private List<WindowTarget> _windows = [];
+    // Keyed by CameraSettings.Key (the Media Foundation symbolic link).
     private readonly Dictionary<string, CameraSettings> _cameraSettings = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, List<DshowVideoMode>> _cameraModes = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, List<CameraMode>> _cameraModes = new(StringComparer.Ordinal);
 
     // Screen
     private readonly CheckBox _chkScreen = new() { Text = "Record screen", AutoSize = true, Checked = true };
@@ -47,7 +49,7 @@ public sealed class MainForm : Form
     private readonly ComboBox _cboEncoder = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 330 };
     private readonly ComboBox _cboCursor = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 330 };
     private readonly CheckBox _chkHideBorder = new() { Text = "Hide yellow capture border (Win11)", AutoSize = true };
-    private readonly TextBox _txtExtraArgs = new() { Width = 330, PlaceholderText = "extra ffmpeg output args (optional)" };
+    private readonly TextBox _txtExtraArgs = new() { Width = 330, PlaceholderText = "extra ffmpeg output args (ffmpeg presets only)" };
 
     // Cameras
     private readonly CheckedListBox _clbCameras = new() { Width = 420, Height = 80, CheckOnClick = true, IntegralHeight = false };
@@ -85,10 +87,9 @@ public sealed class MainForm : Form
     // Output
     private readonly TextBox _txtFolder = new() { Width = 300 };
     private readonly TextBox _txtProject = new() { Width = 200, PlaceholderText = "optional" };
-    private readonly TextBox _txtFfmpeg = new() { Width = 300, PlaceholderText = "auto-detect (app folder or PATH)" };
-    private readonly Label _lblFfmpeg = new() { AutoSize = true };
-    private readonly Button _btnGetFfmpeg = new() { Text = "Download ffmpeg (≈120 MB, one time)", AutoSize = true, Visible = false };
-    private bool _offeredFfmpeg;
+    private readonly TextBox _txtFfmpeg = new() { Width = 300, PlaceholderText = "optional – auto-detect (app folder or PATH)" };
+    private readonly Label _lblFfmpeg = new() { AutoSize = true, MaximumSize = new Size(440, 0) };
+    private readonly Button _btnGetFfmpeg = new() { Text = "Download ffmpeg (optional: ProRes / FFV1 / x264 presets, ≈120 MB)", AutoSize = true, Visible = false };
     private readonly CheckBox _chkOtio = new() { Text = "Write OpenTimelineIO timeline (timeline.otio)", AutoSize = true };
     private readonly CheckBox _chkExclude = new() { Text = "Hide this window from recordings", AutoSize = true };
 
@@ -135,11 +136,11 @@ public sealed class MainForm : Form
     {
         _cboFps.Items.AddRange(FrameRates);
         _cboCamFps.Items.AddRange(FrameRates);
-        foreach (var p in EncoderPreset.All) { _cboEncoder.Items.Add(p.DisplayName); _cboCamEncoder.Items.Add(p.DisplayName); }
+        FillEncoderLists();
         _cboSampleFormat.Items.AddRange(["32-bit float", "24-bit PCM", "16-bit PCM"]);
         _cboTcMode.Items.AddRange(["Time of day", "Zero (00:00:00:00)", "Custom start"]);
         _cboCursor.Items.AddRange(["Not in video – separate track only (best for editing)", "In the video (burned in) – plus separate track"]);
-        _cboOverlayCodec.Items.AddRange(["ProRes 4444 + alpha", "QuickTime Animation (lossless)", "PNG in MOV (lossless)"]);
+        FillOverlayCodecs();
 
         var screen = Group("Screen video",
             _chkScreen,
@@ -248,6 +249,7 @@ public sealed class MainForm : Form
         _cboMonitor.SelectedIndexChanged += (_, _) => { if (!_loading) _rbMonitor.Checked = true; };
         foreach (var n in new[] { _numX, _numY, _numW, _numH }) n.ValueChanged += (_, _) => { if (!_loading) _rbRegion.Checked = true; };
         _cboTcMode.SelectedIndexChanged += (_, _) => _txtTcCustom.Enabled = _cboTcMode.SelectedIndex == 2;
+        _cboEncoder.SelectedIndexChanged += (_, _) => UpdateArgsEnabled();
         _chkExclude.CheckedChanged += (_, _) => ApplyCaptureExclusion();
         _txtFfmpeg.Leave += async (_, _) => await DetectFfmpegAsync();
 
@@ -276,20 +278,62 @@ public sealed class MainForm : Form
         Log($"ScreenRecorder started (log file: {LogFile}).");
         Log("Ready. Ctrl+Alt+R starts/stops recording from anywhere.");
         await DetectFfmpegAsync();
-        if (_ffmpeg is null && !_offeredFfmpeg)
-        {
-            _offeredFfmpeg = true;
-            var answer = MessageBox.Show(this,
-                "ScreenRecorder uses ffmpeg to encode video and to read cameras, and it isn't installed.\n\n" +
-                "Download it now? (about 120 MB from gyan.dev, the official Windows build site; the file is checked " +
-                "against the site's published SHA-256 and installed just for this app in\n" +
-                FfmpegInstaller.DefaultInstallDir + ")\n\n" +
-                "Choose No to install it yourself (winget install Gyan.FFmpeg) or set its path under Output.",
-                "ffmpeg needed", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
-            if (answer == DialogResult.Yes) await DownloadFfmpegAsync();
-        }
-        if (_ffmpeg is not null) await RefreshCamerasAsync();
+        if (_ffmpeg is null) MoveOffFfmpegPresets();
+        await RefreshCamerasAsync();
     }
+
+    /// <summary>
+    /// ffmpeg is optional now. If settings from an older version select ffmpeg presets and ffmpeg isn't
+    /// installed, switch them to the built-in default instead of failing at Start.
+    /// </summary>
+    private void MoveOffFfmpegPresets()
+    {
+        var fallback = EncoderPreset.Default;
+        if (EncoderPreset.All[Math.Max(0, _cboEncoder.SelectedIndex)].RequiresFfmpeg)
+        {
+            Log($"ffmpeg isn't installed, so the screen encoder was switched to '{fallback.DisplayName}'.");
+            _cboEncoder.SelectedIndex = IndexOfPreset(fallback.Id);
+        }
+        foreach (var cam in _cameraSettings.Values.Concat(_settings.Cameras))
+        {
+            if (!EncoderPreset.ById(cam.EncoderPreset).RequiresFfmpeg) continue;
+            Log($"ffmpeg isn't installed, so camera '{cam.DeviceName}' now uses '{fallback.DisplayName}'.");
+            cam.EncoderPreset = fallback.Id;
+        }
+        if ((OverlayCodec)Math.Max(0, _cboOverlayCodec.SelectedIndex) != OverlayCodec.PngBuiltin)
+        {
+            Log("ffmpeg isn't installed, so the cursor overlay will be written as PNG-in-MOV (built in).");
+            _cboOverlayCodec.SelectedIndex = (int)OverlayCodec.PngBuiltin;
+        }
+    }
+
+    private void FillEncoderLists()
+    {
+        bool has = _ffmpeg is not null;
+        foreach (var box in new[] { _cboEncoder, _cboCamEncoder })
+        {
+            int sel = box.SelectedIndex;
+            box.BeginUpdate();
+            box.Items.Clear();
+            foreach (var p in EncoderPreset.All) box.Items.Add(p.DisplayNameFor(has));
+            box.SelectedIndex = sel >= 0 && sel < box.Items.Count ? sel : -1;
+            box.EndUpdate();
+        }
+    }
+
+    private void FillOverlayCodecs()
+    {
+        bool has = _ffmpeg is not null;
+        string Mark(string s) => has ? s : s + "  [needs ffmpeg]";
+        int sel = _cboOverlayCodec.SelectedIndex;
+        _cboOverlayCodec.Items.Clear();
+        // Index = (int)OverlayCodec
+        _cboOverlayCodec.Items.AddRange([Mark("ProRes 4444 + alpha (ffmpeg)"), Mark("QuickTime Animation (ffmpeg)"), Mark("PNG in MOV (ffmpeg)"), "PNG in MOV + alpha – built in"]);
+        _cboOverlayCodec.SelectedIndex = sel >= 0 && sel < _cboOverlayCodec.Items.Count ? sel : (int)OverlayCodec.PngBuiltin;
+    }
+
+    private void UpdateArgsEnabled() =>
+        _txtExtraArgs.Enabled = EncoderPreset.All[Math.Max(0, _cboEncoder.SelectedIndex)].RequiresFfmpeg;
 
     private async Task DownloadFfmpegAsync()
     {
@@ -300,7 +344,6 @@ public sealed class MainForm : Form
             var ok = dlg.ShowDialog(this) == DialogResult.OK;
             if (ok) Log($"ffmpeg installed: {dlg.InstalledPath}");
             await DetectFfmpegAsync();
-            if (_ffmpeg is not null) await RefreshCamerasAsync();
         }
         catch (Exception ex)
         {
@@ -390,38 +433,47 @@ public sealed class MainForm : Form
 
     private async Task RefreshCamerasAsync()
     {
-        if (_ffmpeg is null) { _lblCamera.Text = "Cameras need ffmpeg – use 'Download ffmpeg' under Output."; return; }
         _btnRefreshCameras.Enabled = false;
         _lblCamera.Text = "Looking for cameras…";
         try
         {
-            var devices = await FfmpegTools.ListVideoDevicesAsync(_ffmpeg);
-            var chosen = _cameraSettings.Keys.Concat(_settings.Cameras.Select(c => c.DeviceName)).ToHashSet();
-            foreach (var c in _settings.Cameras) _cameraSettings.TryAdd(c.DeviceName, c);
+            var devices = await Task.Run(MfCameras.List); // Media Foundation, on an MTA thread-pool thread
+            var checkedKeys = _clbCameras.CheckedItems.Cast<CameraDevice>().Select(d => d.SymbolicLink).ToHashSet();
+            foreach (var c in _settings.Cameras)
+            {
+                // Older settings only stored the name: attach the device's symbolic link.
+                if (string.IsNullOrEmpty(c.SymbolicLink) && devices.FirstOrDefault(d => d.Name == c.DeviceName) is { } match)
+                    c.SymbolicLink = match.SymbolicLink;
+                _cameraSettings.TryAdd(c.Key, c);
+                checkedKeys.Add(c.Key);
+            }
             _clbCameras.Items.Clear();
-            foreach (var d in devices) _clbCameras.Items.Add(d.Name, chosen.Contains(d.Name));
+            foreach (var d in devices) _clbCameras.Items.Add(d, checkedKeys.Contains(d.SymbolicLink));
             _lblCamera.Text = devices.Count == 0 ? "No cameras found." : "Select a camera to edit its settings.";
             if (_clbCameras.Items.Count > 0) _clbCameras.SelectedIndex = 0;
         }
-        catch (Exception ex) { _lblCamera.Text = "Camera listing failed: " + ex.Message; }
+        catch (Exception ex) { _lblCamera.Text = "Camera listing failed: " + ex.Message; Log("Camera listing failed: " + ex); }
         finally { _btnRefreshCameras.Enabled = true; }
     }
 
     private void OnCameraChecked(int index)
     {
         if (index < 0 || index >= _clbCameras.Items.Count) return;
-        var name = (string)_clbCameras.Items[index];
+        var dev = (CameraDevice)_clbCameras.Items[index];
         if (_clbCameras.GetItemChecked(index))
-            _cameraSettings.TryAdd(name, new CameraSettings { DeviceName = name });
+            _cameraSettings.TryAdd(dev.SymbolicLink, NewCamera(dev));
     }
 
-    private string? SelectedCamera => _clbCameras.SelectedItem as string;
+    private static CameraSettings NewCamera(CameraDevice d) => new() { DeviceName = d.Name, SymbolicLink = d.SymbolicLink };
+
+    private CameraDevice? SelectedCamera => _clbCameras.SelectedItem as CameraDevice;
 
     private async Task LoadCameraEditorAsync()
     {
-        if (SelectedCamera is not { } name) return;
-        var cam = _cameraSettings.TryGetValue(name, out var c) ? c : new CameraSettings { DeviceName = name };
-        _cameraSettings.TryAdd(name, cam);
+        if (SelectedCamera is not { } dev) return;
+        var key = dev.SymbolicLink;
+        var cam = _cameraSettings.TryGetValue(key, out var c) ? c : NewCamera(dev);
+        _cameraSettings.TryAdd(key, cam);
         _loading = true;
         try
         {
@@ -430,26 +482,25 @@ public sealed class MainForm : Form
             _cboCamFps.Text = cam.FrameRate;
             _cboCamEncoder.SelectedIndex = IndexOfPreset(cam.EncoderPreset);
             _cboCamMode.Items.Clear();
-            _cboCamMode.Items.Add("Auto (driver default, scaled to size)");
+            _cboCamMode.Items.Add("Auto (best mode for size/fps, scaled to fit)");
             _cboCamMode.SelectedIndex = 0;
         }
         finally { _loading = false; }
 
-        if (_ffmpeg is null) return;
-        if (!_cameraModes.TryGetValue(name, out var modes))
+        if (!_cameraModes.TryGetValue(key, out var modes))
         {
-            _lblCamera.Text = $"Reading modes of '{name}'…";
-            try { modes = await FfmpegTools.ListVideoModesAsync(_ffmpeg, name); }
-            catch (Exception) { modes = []; }
-            _cameraModes[name] = modes;
-            _lblCamera.Text = $"{name}: {modes.Count} modes";
+            _lblCamera.Text = $"Reading modes of '{dev.Name}'…";
+            try { modes = await Task.Run(() => MfCameras.ListModes(key)); }
+            catch (Exception ex) { modes = []; Log($"Could not read modes of '{dev.Name}': {ex.Message}"); }
+            _cameraModes[key] = modes;
+            _lblCamera.Text = $"{dev.Name}: {modes.Count} modes";
         }
-        if (SelectedCamera != name) return;
+        if (SelectedCamera?.SymbolicLink != key) return;
         _loading = true;
         try
         {
             foreach (var m in modes) _cboCamMode.Items.Add(m);
-            var idx = modes.FindIndex(m => m.Format == cam.InputFormat && m.Width == cam.Width && m.Height == cam.Height);
+            var idx = modes.FindIndex(m => m.Key == cam.ModeKey);
             _cboCamMode.SelectedIndex = idx + 1;
         }
         finally { _loading = false; }
@@ -458,12 +509,12 @@ public sealed class MainForm : Form
     private void OnCameraModeChanged()
     {
         if (_loading) return;
-        if (_cboCamMode.SelectedItem is DshowVideoMode m)
+        if (_cboCamMode.SelectedItem is CameraMode m)
         {
             _loading = true;
             _numCamW.Value = Math.Clamp(m.Width & ~1, 16, 8192);
             _numCamH.Value = Math.Clamp(m.Height & ~1, 16, 8192);
-            _cboCamFps.Text = m.MaxFps.ToString("0.###", CultureInfo.InvariantCulture);
+            _cboCamFps.Text = m.FpsText;
             _loading = false;
         }
         SaveCameraEditor();
@@ -471,12 +522,13 @@ public sealed class MainForm : Form
 
     private void SaveCameraEditor()
     {
-        if (_loading || SelectedCamera is not { } name || !_cameraSettings.TryGetValue(name, out var cam)) return;
+        if (_loading || SelectedCamera is not { } dev || !_cameraSettings.TryGetValue(dev.SymbolicLink, out var cam)) return;
         cam.Width = (int)_numCamW.Value & ~1;
         cam.Height = (int)_numCamH.Value & ~1;
         cam.FrameRate = _cboCamFps.Text.Trim();
         cam.EncoderPreset = EncoderPreset.All[Math.Max(0, _cboCamEncoder.SelectedIndex)].Id;
-        cam.InputFormat = (_cboCamMode.SelectedItem as DshowVideoMode)?.Format;
+        cam.ModeKey = (_cboCamMode.SelectedItem as CameraMode)?.Key;
+        cam.InputFormat = null;
     }
 
     private void SelectRegion()
@@ -503,26 +555,39 @@ public sealed class MainForm : Form
     private async Task DetectFfmpegAsync()
     {
         _ffmpeg = FfmpegTools.Locate(_txtFfmpeg.Text.Trim());
+        string? failure = null;
+        if (_ffmpeg is not null)
+        {
+            try
+            {
+                var v = await FfmpegTools.VersionAsync(_ffmpeg);
+                _btnGetFfmpeg.Visible = false;
+                _lblFfmpeg.ForeColor = Color.DarkGreen;
+                _lblFfmpeg.Text = $"ffmpeg {v}  ({_ffmpeg}) – ffmpeg presets available.";
+            }
+            catch (Exception ex)
+            {
+                failure = ex.Message;
+                _ffmpeg = null;
+            }
+        }
         if (_ffmpeg is null)
         {
-            _lblFfmpeg.ForeColor = Color.Firebrick;
-            _lblFfmpeg.Text = "ffmpeg not found – it's needed for video and cameras. Download it below, or set its path.";
+            _lblFfmpeg.ForeColor = failure is null ? SystemColors.GrayText : Color.Firebrick;
+            _lblFfmpeg.Text = failure is null
+                ? "ffmpeg not installed (optional). Recording, cameras and the cursor overlay use the built-in " +
+                  "Windows encoders. ffmpeg only adds the ProRes, FFV1 and x264/NVENC presets."
+                : $"ffmpeg failed to run: {failure}. The built-in encoders still work.";
             _btnGetFfmpeg.Visible = true;
-            return;
         }
+        var wasLoading = _loading;
+        _loading = true;
         try
         {
-            var v = await FfmpegTools.VersionAsync(_ffmpeg);
-            _btnGetFfmpeg.Visible = false;
-            _lblFfmpeg.ForeColor = Color.DarkGreen;
-            _lblFfmpeg.Text = $"ffmpeg {v}  ({_ffmpeg})";
+            FillEncoderLists();
+            FillOverlayCodecs();
         }
-        catch (Exception ex)
-        {
-            _lblFfmpeg.ForeColor = Color.Firebrick;
-            _lblFfmpeg.Text = $"ffmpeg failed to run: {ex.Message}";
-            _ffmpeg = null;
-        }
+        finally { _loading = wasLoading; }
     }
 
     private void ApplyCaptureExclusion()
@@ -594,8 +659,8 @@ public sealed class MainForm : Form
         s.Screen.ExtraFfmpegArgs = string.IsNullOrWhiteSpace(_txtExtraArgs.Text) ? null : _txtExtraArgs.Text.Trim();
 
         SaveCameraEditor();
-        s.Cameras = _clbCameras.CheckedItems.Cast<string>()
-            .Select(n => _cameraSettings.TryGetValue(n, out var c) ? c : new CameraSettings { DeviceName = n })
+        s.Cameras = _clbCameras.CheckedItems.Cast<CameraDevice>()
+            .Select(d => _cameraSettings.TryGetValue(d.SymbolicLink, out var c) ? c : NewCamera(d))
             .ToList();
 
         s.Audio.Devices = _clbOutputs.CheckedItems.Cast<AudioEndpoint>().Select(d => new AudioDeviceSelection { DeviceId = d.Id, Name = d.Name, Loopback = true })
@@ -652,9 +717,7 @@ public sealed class MainForm : Form
     private async Task StartAsync()
     {
         CollectSettings();
-        var errors = _settings.Validate();
-        if ((_settings.Screen.Enabled || _settings.Cameras.Count > 0) && _ffmpeg is null)
-            errors.Add("ffmpeg is required for video tracks – click 'Download ffmpeg' under Output.");
+        var errors = _settings.Validate(ffmpegAvailable: _ffmpeg is not null);
         ScreenTarget? target = null;
         try { target = BuildTarget(); }
         catch (InvalidOperationException ex) { errors.Add(ex.Message); }
@@ -665,7 +728,7 @@ public sealed class MainForm : Form
         }
         try { _settings.Save(SettingsPath); } catch (Exception ex) { Log("Could not save settings: " + ex.Message); }
 
-        _session = new RecordingSession(_settings, target, _ffmpeg ?? "ffmpeg.exe", Log);
+        _session = new RecordingSession(_settings, target, _ffmpeg, Log);
         _startCts = new CancellationTokenSource();
         SetRecordingUi(true);
         _btnStart.Enabled = false;
@@ -729,13 +792,14 @@ public sealed class MainForm : Form
 
     private async Task RenderOverlayAsync(string folder)
     {
-        if (_ffmpeg is null) { Log("Cursor overlay needs ffmpeg."); return; }
         _btnRenderOverlay.Enabled = false;
         try
         {
             var options = new CursorOverlayOptions { Scale = _settings.Mouse.OverlayScale, ShowClicks = _settings.Mouse.OverlayClicks };
             var progress = new Progress<double>(p => _lblStatus.Text = $"Rendering cursor overlay… {p:P0}");
-            var file = await Task.Run(() => CursorOverlayExporter.ExportSessionAsync(folder, _ffmpeg, options, _settings.Mouse.OverlayCodec, progress));
+            var codec = CursorOverlayExporter.EffectiveCodec(_settings.Mouse.OverlayCodec, _ffmpeg is not null);
+            if (codec != _settings.Mouse.OverlayCodec) Log("ffmpeg isn't installed: writing the cursor overlay as PNG-in-MOV (built in).");
+            var file = await Task.Run(() => CursorOverlayExporter.ExportSessionAsync(folder, _ffmpeg, options, codec, progress));
             Log($"Cursor overlay written: {file} (place it on the track above screen.mov)");
             _lblStatus.Text = $"Saved: {folder}";
         }

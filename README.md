@@ -5,7 +5,7 @@ A Windows recorder that captures every source as a **separate, time-aligned trac
 | Track | Source | Output file |
 |---|---|---|
 | Screen video | Full monitor, a **window** (e.g. a browser, even when covered) or a **region** | `screen.mov` |
-| Camera video | Any number of webcams / capture cards (DirectShow) | `camera-N_<name>.mov` |
+| Camera video | Any number of webcams / capture cards (Media Foundation) | `camera-N_<name>.mov` |
 | System audio | Any number of **output devices** (WASAPI loopback), one file each | `audio-N_system_<device>.wav` |
 | Mic / line in | Any number of input devices, one file each | `audio-N_input_<device>.wav` |
 | Mouse | Position samples at a fixed rate + clicks / wheel (+ optional raw moves) | `mouse.csv` |
@@ -18,14 +18,15 @@ Each video track has its own frame rate (e.g. screen at 60 fps, webcam at 30 fps
 ## Requirements
 
 * Windows 10 2004 (build 19041) or later. Windows 11 is needed to hide the yellow capture border.
-* **ffmpeg**, used for encoding and cameras. If it isn't found, the app offers a one-click download on first start: it fetches the official build from gyan.dev (falling back to BtbN's GitHub builds), verifies the published SHA-256 and installs it into `%LOCALAPPDATA%\ScreenRecorder\ffmpeg`. A copy next to `ScreenRecorder.exe`, on PATH (`winget install Gyan.FFmpeg`) or set under *Output* also works.
+* **Nothing else.** Encoding (H.264/HEVC through Windows Media Foundation, PNG lossless), cameras and the cursor overlay are built in. On Windows N/KN editions install the *Media Feature Pack* for Media Foundation.
+* **ffmpeg is optional.** It only adds the ffmpeg presets (x264, NVENC/QSV/AMF via ffmpeg, ProRes, FFV1) and the ProRes/Animation overlay codecs. *Output → Download ffmpeg* fetches the official build from gyan.dev (falling back to BtbN's GitHub builds), verifies the published SHA-256 and installs it into `%LOCALAPPDATA%\ScreenRecorder\ffmpeg`. A copy next to `ScreenRecorder.exe`, on PATH (`winget install Gyan.FFmpeg`) or set under *Output* also works. Without ffmpeg those presets are shown as *[needs ffmpeg]*.
 * To build: .NET 10 SDK (`publish.ps1`). Building also works from Linux/macOS (`EnableWindowsTargeting`).
 
 ## Using it
 
 1. Run `ScreenRecorder.exe`.
 2. **Screen video**: pick *Full screen* (monitor), *Window* (browsers are listed first) or *Region* (**Select…** to drag a rectangle, or type X/Y/W/H in physical pixels). Then choose the frame rate and encoder.
-3. **Cameras**: tick one or more. Select a camera to pick its mode (the list is read from the driver), its output size, fps and encoder.
+3. **Cameras**: tick one or more. Select a camera to pick its mode (size, fps and pixel format as reported by the driver through Media Foundation; *Auto* picks the best one for the output size/fps), its output size, fps and encoder. MJPEG/YUY2/NV12 modes are decoded and converted by Media Foundation; if the delivered size differs from the output size the image is scaled to fit (letterboxed).
 4. **Audio**: tick any output devices (system audio) and any microphones. Each becomes its own WAV.
 5. **Mouse track**: choose a sample rate (default 120 Hz). Optionally log every raw move.
 6. **Timecode**: *Time of day* (default), *Zero* or a *Custom* start such as `01:00:00:00`.
@@ -49,7 +50,7 @@ Everything is locked to one master clock (QueryPerformanceCounter):
 
 ### Timecode in the files
 
-* **MOV**: QuickTime `tmcd` timecode track (`-timecode`), read by Resolve, Premiere, FCP and Avid. FFV1/MKV stores it as a `TIMECODE` tag.
+* **MOV**: QuickTime `tmcd` timecode track, read by Resolve, Premiere, FCP and Avid. The built-in presets write it with the app's own MOV muxer (same layout as ffmpeg's `-timecode`: `tref`/`tmcd` reference, drop-frame flag, start frame as the single sample); ffmpeg presets use `-timecode`. FFV1/MKV stores it as a `TIMECODE` tag.
 * **WAV**: Broadcast WAV `bext` *TimeReference* (samples since midnight/zero) plus an **iXML** chunk with `TIMECODE_RATE`/`FLAG`. Files over 4 GB become RF64 automatically.
 * With integer rates and *Start on a whole second*, every track's start timecode is exactly `HH:MM:SS:00`. Tracks at 25, 30 and 60 fps and 48 kHz audio then line up with zero sub-frame error.
 * With fractional rates (29.97 etc.), labels are computed from the same real-time origin. Drop-frame labels are available.
@@ -84,15 +85,18 @@ By default the cursor size follows the captured monitor's display scaling, so it
 * **Command line (Windows/macOS/Linux):**
 
   ```
-  cursor-overlay <session-folder> [--scale 1.5] [--codec prores4444|animation|png] [--no-clicks] [--preview 12.5]
+  cursor-overlay <session-folder> [--scale 1.5] [--codec png-builtin|prores4444|animation|png] [--no-clicks] [--preview 12.5]
   ```
 
   `--preview <seconds>` writes a PNG of a single frame over a checkerboard, so you can check the look quickly.
 
 * **Codecs:**
-  * ProRes 4444 + alpha (default; Resolve, Premiere, FCP and After Effects all read the alpha);
-  * QuickTime Animation (lossless);
-  * PNG-in-MOV (lossless and small for mostly transparent frames).
+  * **PNG-in-MOV + alpha, built in** (default without ffmpeg; `--codec png-builtin`): lossless, small for mostly transparent frames, written by the app's own MOV muxer with the timecode track. No ffmpeg needed;
+  * ProRes 4444 + alpha (needs ffmpeg; the CLI's default when ffmpeg is found);
+  * QuickTime Animation (lossless, needs ffmpeg);
+  * PNG-in-MOV via ffmpeg.
+
+  If an ffmpeg codec is selected but ffmpeg isn't installed, the built-in PNG-in-MOV is used.
 
 * **In Resolve:** the overlay is already in `timeline.otio` as V2, directly above the screen. If you import manually, place it above `screen.mov`. Resolve picks up the alpha automatically; if it doesn't, set the clip's *Alpha Mode* to *Straight*.
 
@@ -106,7 +110,9 @@ Quality is lost in only one place, the encoder:
 
 | Preset | Colour | Use when |
 |---|---|---|
-| H.264 x264 CRF 16 (default) | 4:2:0 8-bit | General use. Small files. Fine coloured text and 1-px coloured lines get slightly soft (colour is stored at quarter resolution). |
+| H.264 built-in (default) | 4:2:0 8-bit | General use, no ffmpeg needed. GPU encoder when available. Fine coloured text and 1-px coloured lines get slightly soft (colour is stored at quarter resolution). |
+| PNG lossless built-in | RGB 8-bit lossless | Bit-exact without ffmpeg. Large files and CPU heavy at 4K/60. |
+| H.264 x264 CRF 16 (ffmpeg) | 4:2:0 8-bit | Like the built-in H.264, best quality per bit. |
 | ProRes 422 HQ | 4:2:2 10-bit | Smooth editing, very high quality. |
 | **ProRes 4444** | **4:4:4 10-bit** | **Best for text, code and UI. Full colour resolution, visually lossless, edits smoothly.** About 1 GB/min at 1080p60. |
 | FFV1 (MKV) | RGB lossless | Bit-exact archival masters (some editors won't import MKV). |
@@ -114,7 +120,7 @@ Quality is lost in only one place, the encoder:
 Tips:
 
 * Lower **CRF** means higher quality. Add e.g. `-crf 12` in *Args* to override the preset's value.
-* Watch `lateFrames` in `session.json`. If it's above zero, the encoder couldn't keep up and frames were repeated. Timing stays correct but motion stutters; switch to a GPU encoder (NVENC/QSV/AMF) or ProRes.
+* Watch `lateFrames` in `session.json`. If it's above zero, the encoder couldn't keep up and frames were repeated. Timing stays correct but motion stutters; switch to a GPU encoder (built-in H.264 uses the GPU when it can; `encoderName` in `session.json` shows which encoder actually ran) or ProRes.
 * HDR desktops are captured as SDR (8-bit). For accurate colours, record with Windows HDR off.
 
 ## Cursor in DaVinci Resolve that follows your edit
@@ -129,23 +135,29 @@ The `resolve/` folder holds a Resolve plugin: a Fusion Fuse, an Edit-page genera
 
 ## Encoder presets
 
-| Preset | Notes |
-|---|---|
-| H.264 x264 (default) | CRF 16, 1 s GOP, no B-frames. Edit-friendly and universal. |
-| H.264 / HEVC NVENC, H.264 QSV, H.264 AMF | GPU encoders. Use for 4K/60+ or to keep the CPU free. |
-| ProRes 422 HQ | All-intra. Smoothest scrubbing; large files. |
-| FFV1 (MKV) | Lossless RGB. |
+| Preset | Needs | Notes |
+|---|---|---|
+| **H.264 – built-in** (default) | – | Windows Media Foundation encoder: the GPU's (NVIDIA/Intel/AMD) when available, otherwise Microsoft's software encoder. High profile, quality-based VBR (or high-bitrate VBR), 1 s GOP, no B-frames. |
+| H.264 – built-in software | – | Always Microsoft's software encoder (if a GPU encoder misbehaves). |
+| HEVC – built-in | GPU HEVC encoder | Smaller files at the same quality. Fails at Start if the PC has no HEVC encoder. |
+| PNG lossless RGB – built-in | – | PNG-in-MOV, bit-exact. Large, CPU heavy. |
+| H.264 x264 | ffmpeg | CRF 16, 1 s GOP, no B-frames. |
+| H.264 / HEVC NVENC, H.264 QSV, H.264 AMF | ffmpeg | GPU encoders via ffmpeg. |
+| ProRes 422 HQ / ProRes 4444 | ffmpeg | All-intra. Smoothest scrubbing; large files. 4444 is best for text/UI. |
+| FFV1 (MKV) | ffmpeg | Lossless RGB. |
 
-YUV presets are encoded and tagged as BT.709 limited range, so colours match the screen. Extra ffmpeg output arguments can be added per take.
+Built-in presets write `.mov` files with the app's own QuickTime muxer: `avc1`/`hvc1` (or `png `) video plus a `tmcd` timecode track, sample times exactly N/fps from the session clock, `mdat` written progressively and 64-bit offsets (`co64`) past 4 GB. YUV presets are encoded and tagged as BT.709 limited range (`colr nclc 1-1-1`), so colours match the screen. Extra ffmpeg output arguments can be added per take (ffmpeg presets only). Saved settings that use an ffmpeg preset are switched to *H.264 – built-in* when ffmpeg isn't installed. `tools/movdump.py` prints and checks the box structure of any MOV (no dependencies).
 
 ## Project layout
 
 ```
 src/ScreenRecorder.Core   platform-neutral: frame rates, timecode (DF/NDF), audio aligner,
-                          BWF/RF64 writer, mouse CSV, ffmpeg args, dshow parsing, manifest, OTIO
+                          BWF/RF64 writer, mouse CSV, MOV muxer (H.264/HEVC/PNG + tmcd),
+                          avcC/hvcC, BGRA→NV12, PNG encoder, ffmpeg args, manifest, OTIO
 src/ScreenRecorder.Overlay  cross-platform `cursor-overlay` CLI (renders cursor-overlay.mov)
 src/ScreenRecorder.App    Windows: WinForms UI, Windows.Graphics.Capture (D3D11), WASAPI (NAudio),
-                          ffmpeg encoder/camera processes, low-level mouse hook, session orchestration
+                          Media Foundation encoders and cameras, optional ffmpeg encoder processes,
+                          low-level mouse hook, session orchestration
 tests/                    xUnit tests for Core. The ffmpeg integration tests run when
                           SCREENRECORDER_FFMPEG points to ffmpeg (ffprobe alongside).
 ```
@@ -154,5 +166,6 @@ tests/                    xUnit tests for Core. The ffmpeg integration tests run
 
 * Region capture is limited to one monitor. A region that spans monitors is clipped to the monitor it overlaps most.
 * Window capture uses the window's size at start. If the window grows the video is clipped; if it shrinks the rest is black.
-* Cameras go through DirectShow via ffmpeg. Media Foundation-only devices aren't listed.
+* The built-in encoders feed system-memory NV12 frames (converted on the CPU) to the encoder; a D3D11 GPU path would lower CPU load at 4K.
+* Cameras are read through Media Foundation only (the old ffmpeg/DirectShow path was removed). Settings saved by older versions are matched to devices by name.
 * Ideas: per-application audio capture (process loopback), keyboard track, FCP7 XML export, command-line mode.

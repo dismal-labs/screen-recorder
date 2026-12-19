@@ -28,7 +28,7 @@ public sealed class RecordingSession : IDisposable
 {
     private readonly RecordingSettings _s;
     private readonly ScreenTarget? _target;
-    private readonly string _ffmpeg;
+    private readonly string? _ffmpeg; // optional: only the ffmpeg encoder presets use it
     private readonly Action<string> _log;
     private readonly List<VideoTrackRecorder> _video = [];
     private readonly List<(VideoTrackRecorder Rec, CameraSettings Cam)> _cameraTracks = [];
@@ -46,7 +46,7 @@ public sealed class RecordingSession : IDisposable
     public FrameRate MasterRate { get; }
     public Timecode MasterStart { get; private set; }
 
-    public RecordingSession(RecordingSettings settings, ScreenTarget? target, string ffmpeg, Action<string> log)
+    public RecordingSession(RecordingSettings settings, ScreenTarget? target, string? ffmpeg, Action<string> log)
     {
         _s = settings;
         _target = target;
@@ -146,12 +146,21 @@ public sealed class RecordingSession : IDisposable
         }
         ct.ThrowIfCancellationRequested();
 
-        // Cameras
+        // Cameras (Media Foundation)
         int ci = 1;
+        List<MediaFoundation.CameraDevice>? devices = null;
         foreach (var cam in _s.Cameras)
         {
             var rate = FrameRate.Parse(cam.FrameRate);
-            var src = new CameraFrameSource(_ffmpeg, cam.DeviceName, cam.Width, cam.Height, rate, cam.InputFormat, _log);
+            var link = cam.SymbolicLink;
+            if (string.IsNullOrEmpty(link))
+            {
+                // Settings from older versions only know the device name.
+                devices ??= MediaFoundation.MfCameras.List();
+                link = devices.FirstOrDefault(d => d.Name == cam.DeviceName)?.SymbolicLink
+                       ?? throw new InvalidOperationException($"Camera '{cam.DeviceName}' was not found. Refresh the camera list.");
+            }
+            var src = new MediaFoundation.MfCameraFrameSource(cam.DeviceName, link, cam.Width, cam.Height, rate, cam.ModeKey, _log);
             src.Start();
             var preset = EncoderPreset.ById(cam.EncoderPreset);
             var file = $"camera-{ci}_{FileNames.Sanitize(cam.DeviceName)}.{preset.Container}";
@@ -163,6 +172,17 @@ public sealed class RecordingSession : IDisposable
             _cameraTracks.Add((rec, cam));
             _log($"Camera {ci}: {cam.DeviceName} {cam.Width}x{cam.Height} @ {rate} fps");
             ci++;
+        }
+        ct.ThrowIfCancellationRequested();
+
+        // Built-in encoders: open each Media Foundation encoder once now (this MTA thread-pool thread), so an
+        // unsupported size/codec fails Start with a clear message and the real encoders start quickly at T0.
+        foreach (var v in _video.Where(v => v.Job.Preset.Backend == EncoderBackend.MediaFoundation))
+        {
+            var j = v.Job;
+            var name = MediaFoundation.MfEncoderSink.Probe(
+                new MovOutputJob(j.Width, j.Height, j.Rate, j.StartTimecode, DateTime.UtcNow, j.Title, j.OutputPath), j.Preset, _log);
+            _log($"{v.Id}: {name}");
         }
         ct.ThrowIfCancellationRequested();
 
@@ -348,7 +368,7 @@ public sealed class RecordingSession : IDisposable
                 Role = isScreen ? "screen" : "camera",
                 File = Path.GetFileName(v.Job.OutputPath),
                 Name = isScreen ? $"Screen ({_target?.Kind})" : cam?.DeviceName ?? v.Id,
-                Source = isScreen ? DescribeTarget() : cam?.DeviceName,
+                Source = isScreen ? DescribeTarget() : (v.Source as MediaFoundation.MfCameraFrameSource)?.ModeDescription is { } mode ? $"{cam?.DeviceName} ({mode})" : cam?.DeviceName,
                 StartTimecode = v.Job.StartTimecode.ToString(),
                 DurationSeconds = (double)v.FramesWritten * v.Rate.Denominator / v.Rate.Numerator,
                 FrameRate = v.Rate.ToFfmpeg(),
@@ -359,6 +379,7 @@ public sealed class RecordingSession : IDisposable
                 DuplicatedFrames = v.RepeatedFrames,
                 LateFrames = v.LateFrames,
                 Encoder = v.Job.Preset.Id,
+                EncoderName = v.EncoderDescription,
                 Error = v.Error ?? v.Source.Error,
             };
             if (isScreen)
