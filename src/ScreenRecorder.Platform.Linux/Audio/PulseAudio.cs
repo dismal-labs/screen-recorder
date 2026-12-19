@@ -11,8 +11,8 @@ namespace ScreenRecorder.Platform.Linux.Audio;
 /// </summary>
 internal static unsafe partial class PulseAudio
 {
-    private const string Pulse = "libpulse.so.0", Simple = "libpulse-simple.so.0";
-    private const int SampleFloat32Le = 5, StreamRecord = 2, ContextReady = 4, ContextFailed = 5, ContextTerminated = 6;
+    private const string Pulse = "libpulse.so.0";
+    private const int SampleFloat32Le = 5, ContextReady = 4, ContextFailed = 5, ContextTerminated = 6;
 
     [StructLayout(LayoutKind.Sequential)]
     private struct SampleSpec { public int Format; public uint Rate; public byte Channels; }
@@ -41,7 +41,6 @@ internal static unsafe partial class PulseAudio
     [LibraryImport(Pulse)] private static partial nint pa_mainloop_new();
     [LibraryImport(Pulse)] private static partial void pa_mainloop_free(nint m);
     [LibraryImport(Pulse)] private static partial nint pa_mainloop_get_api(nint m);
-    [LibraryImport(Pulse)] private static partial int pa_mainloop_iterate(nint m, int block, out int retval);
     [LibraryImport(Pulse, StringMarshalling = StringMarshalling.Utf8)] private static partial nint pa_context_new(nint api, string name);
     [LibraryImport(Pulse)] private static partial int pa_context_connect(nint c, nint server, int flags, nint spawnApi);
     [LibraryImport(Pulse)] private static partial int pa_context_get_state(nint c);
@@ -54,11 +53,18 @@ internal static unsafe partial class PulseAudio
     [LibraryImport(Pulse)] private static partial void pa_operation_unref(nint op);
     [LibraryImport(Pulse)] private static partial nint pa_strerror(int error);
 
-    [LibraryImport(Simple, StringMarshalling = StringMarshalling.Utf8)]
-    private static partial nint pa_simple_new(string? server, string name, int dir, string? dev, string streamName, SampleSpec* ss, nint map, BufferAttr* attr, out int error);
-    [LibraryImport(Simple)] private static partial int pa_simple_read(nint s, void* data, nuint bytes, out int error);
-    [LibraryImport(Simple)] private static partial ulong pa_simple_get_latency(nint s, out int error);
-    [LibraryImport(Simple)] private static partial void pa_simple_free(nint s);
+    [LibraryImport(Pulse, StringMarshalling = StringMarshalling.Utf8)] private static partial nint pa_stream_new(nint c, string name, SampleSpec* ss, nint map);
+    [LibraryImport(Pulse, StringMarshalling = StringMarshalling.Utf8)] private static partial int pa_stream_connect_record(nint s, string dev, BufferAttr* attr, int flags);
+    [LibraryImport(Pulse)] private static partial int pa_stream_get_state(nint s);
+    [LibraryImport(Pulse)] private static partial nuint pa_stream_readable_size(nint s);
+    [LibraryImport(Pulse)] private static partial int pa_stream_peek(nint s, out float* data, out nuint bytes);
+    [LibraryImport(Pulse)] private static partial int pa_stream_drop(nint s);
+    [LibraryImport(Pulse)] private static partial int pa_stream_get_latency(nint s, out ulong usec, out int negative);
+    [LibraryImport(Pulse)] private static partial int pa_stream_disconnect(nint s);
+    [LibraryImport(Pulse)] private static partial void pa_stream_unref(nint s);
+    [LibraryImport(Pulse)] private static partial int pa_mainloop_prepare(nint m, int timeoutUs);
+    [LibraryImport(Pulse)] private static partial int pa_mainloop_poll(nint m);
+    [LibraryImport(Pulse)] private static partial int pa_mainloop_dispatch(nint m);
 
     private static string ErrorText(int e) => Marshal.PtrToStringUTF8(pa_strerror(e)) ?? $"error {e}";
 
@@ -88,41 +94,68 @@ internal static unsafe partial class PulseAudio
         l.DefaultSource = Marshal.PtrToStringUTF8(info[7]);
     }
 
+    /// <summary>A connection to the sound server, driven by whichever thread calls <see cref="Pump"/>.</summary>
+    private sealed class Connection : IDisposable
+    {
+        private readonly nint _loop = pa_mainloop_new();
+        public nint Context { get; }
+
+        public Connection()
+        {
+            Context = pa_context_new(pa_mainloop_get_api(_loop), "ScreenRecorder");
+            int state = 0;
+            if (pa_context_connect(Context, 0, 0, 0) >= 0)
+                PumpUntil(() => (state = pa_context_get_state(Context)) is ContextReady or ContextFailed or ContextTerminated);
+            if (state == ContextReady) return;
+            var error = LastError();
+            Dispose();
+            throw new InvalidOperationException("Could not connect to PulseAudio/PipeWire: " + error);
+        }
+
+        public string LastError() => ErrorText(pa_context_errno(Context));
+
+        /// <summary>Handles what arrives within the timeout. False once the connection is gone.</summary>
+        public bool Pump(int timeoutMs) =>
+            pa_mainloop_prepare(_loop, timeoutMs * 1000) >= 0 && pa_mainloop_poll(_loop) >= 0 && pa_mainloop_dispatch(_loop) >= 0;
+
+        public void PumpUntil(Func<bool> done)
+        {
+            var sw = Stopwatch.StartNew();
+            while (!done())
+            {
+                if (sw.Elapsed > TimeSpan.FromSeconds(5)) throw new TimeoutException("The sound server didn't answer.");
+                if (!Pump(50)) throw new InvalidOperationException("The connection to the sound server was lost.");
+            }
+        }
+
+        public void Dispose()
+        {
+            pa_context_disconnect(Context);
+            pa_context_unref(Context);
+            pa_mainloop_free(_loop);
+        }
+    }
+
     private static Listing Query()
+    {
+        using var c = new Connection();
+        return Query(c);
+    }
+
+    private static Listing Query(Connection c)
     {
         var listing = new Listing();
         var handle = GCHandle.Alloc(listing);
-        nint loop = pa_mainloop_new(), ctx = 0;
-        var deadline = Stopwatch.StartNew();
-        void Pump(Func<bool> done)
-        {
-            while (!done())
-            {
-                if (deadline.Elapsed > TimeSpan.FromSeconds(5)) throw new TimeoutException("The sound server didn't answer.");
-                if (pa_mainloop_iterate(loop, 0, out _) == 0) Thread.Sleep(2);
-            }
-        }
         try
         {
-            ctx = pa_context_new(pa_mainloop_get_api(loop), "ScreenRecorder");
-            int rc = pa_context_connect(ctx, 0, 0, 0);
-            int state = 0;
-            if (rc >= 0) Pump(() => (state = pa_context_get_state(ctx)) is ContextReady or ContextFailed or ContextTerminated);
-            if (rc < 0 || state != ContextReady)
-                throw new InvalidOperationException("Could not connect to PulseAudio/PipeWire: " + ErrorText(pa_context_errno(ctx)));
-            nint a = pa_context_get_source_info_list(ctx, &OnSource, GCHandle.ToIntPtr(handle));
-            nint b = pa_context_get_server_info(ctx, &OnServer, GCHandle.ToIntPtr(handle));
-            Pump(() => pa_operation_get_state(a) != 0 && pa_operation_get_state(b) != 0);
+            nint a = pa_context_get_source_info_list(c.Context, &OnSource, GCHandle.ToIntPtr(handle));
+            nint b = pa_context_get_server_info(c.Context, &OnServer, GCHandle.ToIntPtr(handle));
+            c.PumpUntil(() => pa_operation_get_state(a) != 0 && pa_operation_get_state(b) != 0);
             pa_operation_unref(a);
             pa_operation_unref(b);
             return listing;
         }
-        finally
-        {
-            if (ctx != 0) { pa_context_disconnect(ctx); pa_context_unref(ctx); }
-            pa_mainloop_free(loop);
-            handle.Free();
-        }
+        finally { handle.Free(); }
     }
 
     public static List<AudioEndpoint> List(bool loopback)
@@ -140,7 +173,25 @@ internal static unsafe partial class PulseAudio
         return d.StartsWith(prefix, StringComparison.Ordinal) ? d[prefix.Length..] : d;
     }
 
-    /// <summary>One recording stream. Packet times are "now minus the stream's measured latency".</summary>
+    /// <summary>Says when latency readings (about one per 10 ms) have stayed within a few milliseconds for half a second.</summary>
+    internal sealed class LatencySettler
+    {
+        private const int Window = 50;
+        private const double ToleranceMs = 8;
+        private readonly Queue<double> _recent = new();
+
+        public bool Add(double latencyMs)
+        {
+            _recent.Enqueue(latencyMs);
+            if (_recent.Count > Window) _recent.Dequeue();
+            return _recent.Count == Window && _recent.Max() - _recent.Min() <= ToleranceMs;
+        }
+    }
+
+    /// <summary>
+    /// One recording stream. Packet times are "now minus the stream's measured latency". For system audio that can
+    /// be negative: the monitor gets samples before they leave the speakers, and what counts is when they're heard.
+    /// </summary>
     internal sealed class Capture(AudioRequest request) : IAudioCapture
     {
         private readonly ManualResetEventSlim _ready = new();
@@ -150,7 +201,7 @@ internal static unsafe partial class PulseAudio
         public int SampleRate { get; private set; }
         public int Channels { get; private set; }
         public string? Error { get; private set; }
-        public long DiscontinuityPackets => 0;
+        public long DiscontinuityPackets { get; private set; }
         public long TimestampErrors { get; private set; }
 
         public void Start(AudioPacketHandler onPacket, TimeSpan timeout)
@@ -162,32 +213,64 @@ internal static unsafe partial class PulseAudio
 
         private void Run(AudioPacketHandler onPacket)
         {
+            Connection? c = null;
             nint stream = 0;
             try
             {
-                var source = Query().Sources.FirstOrDefault(s => s.Name == request.Id)
+                c = new Connection();
+                var source = Query(c).Sources.FirstOrDefault(s => s.Name == request.Id)
                              ?? throw new InvalidOperationException("the device is no longer connected");
                 var spec = new SampleSpec { Format = SampleFloat32Le, Rate = source.Rate, Channels = (byte)source.Channels };
-                int frames = (int)source.Rate / 100; // 10 ms
-                uint packetBytes = (uint)(frames * source.Channels * sizeof(float));
-                var attr = new BufferAttr { MaxLength = uint.MaxValue, TLength = uint.MaxValue, PreBuf = uint.MaxValue, MinReq = uint.MaxValue, FragSize = packetBytes };
-                stream = pa_simple_new(null, "ScreenRecorder", StreamRecord, request.Id, "Recording", &spec, 0, &attr, out int err);
-                if (stream == 0) throw new InvalidOperationException(ErrorText(err));
+                int frameBytes = source.Channels * sizeof(float);
+                var attr = new BufferAttr
+                {
+                    MaxLength = uint.MaxValue, TLength = uint.MaxValue, PreBuf = uint.MaxValue, MinReq = uint.MaxValue,
+                    FragSize = source.Rate / 100 * (uint)frameBytes, // 10 ms
+                };
+                stream = pa_stream_new(c.Context, "Recording", &spec, 0);
+                const int interpolateTiming = 0x2, autoTimingUpdate = 0x8, dontMove = 0x200, adjustLatency = 0x2000;
+                if (stream == 0 || pa_stream_connect_record(stream, request.Id, &attr, interpolateTiming | autoTimingUpdate | dontMove | adjustLatency) < 0)
+                    throw new InvalidOperationException(c.LastError());
+                const int streamReady = 2, streamFailed = 3, streamTerminated = 4;
+                int state = 0;
+                c.PumpUntil(() => (state = pa_stream_get_state(stream)) >= streamReady);
+                if (state != streamReady) throw new InvalidOperationException(c.LastError());
                 SampleRate = (int)source.Rate;
                 Channels = source.Channels;
-                _ready.Set();
 
-                var buffer = new float[frames * source.Channels];
+                // PulseAudio refines its latency estimate for up to a few seconds after a stream opens, and packet
+                // times follow it. Recording may only start once it has settled, or the track would be shifted.
+                var settle = new LatencySettler();
+                var opened = Stopwatch.StartNew();
+                double lastLatency = 0;
+                var silence = new float[source.Rate / 10 * source.Channels];
                 while (!_stop)
                 {
-                    fixed (float* p = buffer)
-                        if (pa_simple_read(stream, p, packetBytes, out err) < 0) throw new InvalidOperationException(ErrorText(err));
-                    // The latency is the age of the last sample just read.
-                    ulong latencyUs = pa_simple_get_latency(stream, out err);
-                    long now = Stopwatch.GetTimestamp();
-                    if (latencyUs == ulong.MaxValue || latencyUs > 5_000_000) { TimestampErrors++; latencyUs = 0; }
-                    double age = latencyUs / 1e6 + (double)frames / SampleRate;
-                    if (!_stop) onPacket(buffer, now - (long)(age * Stopwatch.Frequency));
+                    if (!c.Pump(20)) throw new InvalidOperationException("the connection to the sound server was lost");
+                    if (pa_stream_get_state(stream) is streamFailed or streamTerminated)
+                        throw new InvalidOperationException("the device was disconnected");
+                    if (opened.Elapsed > TimeSpan.FromSeconds(4)) _ready.Set();
+                    while (!_stop && pa_stream_readable_size(stream) is var ready && ready > 0 && ready != nuint.MaxValue)
+                    {
+                        if (pa_stream_peek(stream, out var data, out var bytes) < 0) throw new InvalidOperationException(c.LastError());
+                        if (bytes == 0) break;
+                        // Until it's dropped, this fragment's first sample is the stream's read position, so its latency is that sample's age.
+                        if (pa_stream_get_latency(stream, out var usec, out var negative) == 0)
+                        {
+                            lastLatency = (negative != 0 ? -1e-6 : 1e-6) * usec;
+                            if (!_ready.IsSet && settle.Add(lastLatency * 1000)) _ready.Set();
+                        }
+                        else TimestampErrors++;
+                        long first = Stopwatch.GetTimestamp() - (long)(lastLatency * Stopwatch.Frequency);
+                        int samples = (int)(bytes / sizeof(float));
+                        if (data is not null) onPacket(new ReadOnlySpan<float>(data, samples), first);
+                        else
+                        {
+                            DiscontinuityPackets++; // a hole; the aligner fills it when the next packet arrives
+                            if (samples <= silence.Length) onPacket(silence.AsSpan(0, samples), first);
+                        }
+                        pa_stream_drop(stream);
+                    }
                 }
             }
             catch (Exception ex)
@@ -198,11 +281,11 @@ internal static unsafe partial class PulseAudio
             finally
             {
                 _ready.Set();
-                if (stream != 0) pa_simple_free(stream);
+                if (stream != 0) { pa_stream_disconnect(stream); pa_stream_unref(stream); }
+                c?.Dispose();
             }
         }
 
-        // The stream delivers a packet every 10 ms (silence included), so the thread notices within that.
         public void Stop()
         {
             _stop = true;

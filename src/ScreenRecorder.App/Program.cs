@@ -1,25 +1,28 @@
-using ScreenRecorder.App.UI;
+using Avalonia;
+using ScreenRecorder.UI;
 
 namespace ScreenRecorder.App;
 
 internal static class Program
 {
     [STAThread]
-    private static void Main()
+    private static int Main(string[] args)
     {
-        ApplicationConfiguration.Initialize();
-        Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
-        Application.ThreadException += (_, e) =>
+        try
         {
+            using var backend = PlatformBackend.Create();
+            return RecorderApp.Configure(backend).UsePlatformDetect().StartWithClassicDesktopLifetime(args);
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine(ex);
             try
             {
-                Directory.CreateDirectory(Path.GetDirectoryName(UI.MainForm.LogFile)!);
-                File.AppendAllText(UI.MainForm.LogFile, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss}  UNHANDLED {e.Exception}{Environment.NewLine}");
+                Directory.CreateDirectory(Path.GetDirectoryName(RecorderApp.LogFile)!);
+                File.AppendAllText(RecorderApp.LogFile, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss}  STARTUP FAILED {ex}{Environment.NewLine}");
             }
-            catch (IOException) { }
-            MessageBox.Show(e.Exception.ToString(), "ScreenRecorder error", MessageBoxButtons.OK, MessageBoxIcon.Error);
-        };
-        try { Application.Run(new MainForm()); }
-        finally { MediaFoundation.MfRuntime.Shutdown(); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            return 1;
+        }
     }
 }

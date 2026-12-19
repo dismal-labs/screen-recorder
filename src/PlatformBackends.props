@@ -1,0 +1,13 @@
+<Project>
+  <!-- Platform backends for an executable, by target framework. Also compiles in the factory that picks one. -->
+  <ItemGroup Condition="$(TargetFramework.Contains('-windows'))">
+    <ProjectReference Include="$(MSBuildThisFileDirectory)ScreenRecorder.Platform.Windows\ScreenRecorder.Platform.Windows.csproj" />
+  </ItemGroup>
+  <ItemGroup Condition="!$(TargetFramework.Contains('-windows'))">
+    <ProjectReference Include="$(MSBuildThisFileDirectory)ScreenRecorder.Platform.Linux\ScreenRecorder.Platform.Linux.csproj" />
+    <ProjectReference Include="$(MSBuildThisFileDirectory)ScreenRecorder.Platform.MacOS\ScreenRecorder.Platform.MacOS.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="$(MSBuildThisFileDirectory)PlatformBackend.cs" Link="PlatformBackend.cs" />
+  </ItemGroup>
+</Project>
