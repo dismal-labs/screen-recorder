@@ -1,0 +1,71 @@
+using Avalonia;
+using Avalonia.Headless;
+using Avalonia.Styling;
+using Avalonia.Threading;
+using ScreenRecorder.Core.Session;
+using ScreenRecorder.Core.Video;
+using ScreenRecorder.UI.ViewModels;
+using ScreenRecorder.UI.Views;
+
+namespace ScreenRecorder.UI.Tests;
+
+public class ScreenshotTests : UiTest
+{
+    /// <summary>Set SCREENSHOT_DIR to keep the pictures.</summary>
+    private static readonly string? Dir = Environment.GetEnvironmentVariable("SCREENSHOT_DIR");
+
+    private static async Task Shoot(MainWindow w, string name)
+    {
+        for (var i = 0; i < 25; i++) // let transitions finish
+        {
+            Dispatcher.UIThread.RunJobs();
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            await Task.Delay(10);
+        }
+        using var frame = w.CaptureRenderedFrame();
+        Assert.NotNull(frame);
+        if (Dir is null) return;
+        Directory.CreateDirectory(Dir);
+        frame.Save(Path.Combine(Dir, name + ".png"), Avalonia.Media.Imaging.PngBitmapEncoderOptions.Default);
+    }
+
+    [Theory]
+    [InlineData("light")]
+    [InlineData("dark")]
+    public async Task EveryPageRendersWithoutBindingErrors(string theme)
+    {
+        BindingErrors.Messages.Clear();
+        Backend.EncoderPresets = EncoderPreset.For(DesktopPlatform.Windows); // the same pictures on every OS
+        var settings = new RecordingSettings { OutputFolder = @"C:\Users\demo\Videos\ScreenRecorder", Project = "Demo" };
+        settings.Screen.EncoderPreset = "mf-h264";
+        settings.Audio.Devices = [new() { DeviceId = "out1", Loopback = true }, new() { DeviceId = "in1" }];
+        settings.Cameras = [new() { DeviceName = "Logitech BRIO", SymbolicLink = "cam1", Width = 1920, Height = 1080, FrameRate = "30", EncoderPreset = "mf-h264" }];
+        await Run(async w =>
+        {
+            Application.Current!.RequestedThemeVariant = theme == "dark" ? ThemeVariant.Dark : ThemeVariant.Light;
+            var vm = w.ViewModel;
+            foreach (var page in vm.Pages)
+            {
+                vm.Page = page;
+                await Shoot(w, $"{theme}-{page.Title.ToLowerInvariant()}");
+            }
+            vm.Page = vm.Screen;
+            vm.Screen.Source = CaptureSourceKind.Region;
+            await Shoot(w, $"{theme}-region");
+            Backend.Ffmpeg = "/ffmpeg"; // the Windows encoders don't validate elsewhere without it
+            await vm.Ffmpeg.DetectAsync();
+            vm.StartStopCommand.Execute(null);
+            await Until(() => vm.IsRecording);
+            await Shoot(w, $"{theme}-recording");
+            Assert.False(vm.TryClose());
+            await Shoot(w, $"{theme}-dialog");
+            vm.Dialog!.CancelCommand.Execute(null);
+            await Until(() => vm.Dialog is null);
+            vm.StartStopCommand.Execute(null);
+            await Until(() => vm.IsIdle);
+            await Shoot(w, $"{theme}-saved");
+        }, settings);
+        var problems = string.Join("\n", BindingErrors.Messages.Distinct());
+        Assert.True(problems.Length == 0, problems);
+    }
+}

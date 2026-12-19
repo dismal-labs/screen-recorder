@@ -1,0 +1,10 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:v="using:ScreenRecorder.UI.Views" xmlns:vm="using:ScreenRecorder.UI.ViewModels"
+             x:Class="ScreenRecorder.UI.Views.ActivityPage" x:DataType="vm:ActivityViewModel">
+  <DockPanel>
+    <SelectableTextBlock DockPanel.Dock="Top" Foreground="{DynamicResource MutedBrush}" FontSize="12" Margin="0,0,0,8" Text="{Binding LogFile, StringFormat='Also saved to {0}'}" TextWrapping="Wrap" />
+    <Border Classes="group">
+      <v:LogView Lines="{Binding Lines}" />
+    </Border>
+  </DockPanel>
+</UserControl>

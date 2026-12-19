@@ -1,0 +1,44 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:v="using:ScreenRecorder.UI.Views" xmlns:vm="using:ScreenRecorder.UI.ViewModels"
+             x:Class="ScreenRecorder.UI.Views.CamerasPage" x:DataType="vm:CamerasViewModel">
+  <StackPanel Spacing="8">
+    <DockPanel>
+      <Button DockPanel.Dock="Right" Content="Refresh" Command="{Binding RefreshCommand}" AutomationProperties.Name="Refresh cameras" />
+      <TextBlock Classes="muted" VerticalAlignment="Center" Text="Each camera is recorded to its own video file." />
+    </DockPanel>
+    <TextBlock Classes="muted" Text="{Binding Status}" IsVisible="{Binding Status, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+    <ItemsControl ItemsSource="{Binding Cameras}">
+      <ItemsControl.ItemsPanel>
+        <ItemsPanelTemplate><StackPanel Spacing="8" /></ItemsPanelTemplate>
+      </ItemsControl.ItemsPanel>
+      <ItemsControl.ItemTemplate>
+        <DataTemplate x:DataType="vm:CameraViewModel">
+          <Border Classes="group">
+            <StackPanel>
+              <v:SettingRow Header="{Binding Name}">
+                <ToggleSwitch IsChecked="{Binding IsEnabled}" />
+              </v:SettingRow>
+              <StackPanel IsVisible="{Binding IsEnabled}">
+                <v:SettingRow Classes="line" Header="Camera mode" Description="{Binding ModeStatus}">
+                  <ComboBox Width="340" ItemsSource="{Binding Modes}" SelectedItem="{Binding Mode}" DisplayMemberBinding="{Binding Name, DataType=vm:CameraModeOption}" />
+                </v:SettingRow>
+                <v:SettingRow Header="Recorded size" Description="The picture is scaled to fit if the camera's size differs">
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <NumericUpDown Value="{Binding Width}" Minimum="16" Maximum="8192" Increment="2" AutomationProperties.Name="Width" />
+                    <NumericUpDown Value="{Binding Height}" Minimum="16" Maximum="8192" Increment="2" AutomationProperties.Name="Height" />
+                  </StackPanel>
+                </v:SettingRow>
+                <v:SettingRow Header="Frame rate" Description="Frames per second">
+                  <ComboBox Width="130" IsEditable="True" ItemsSource="{x:Static vm:FrameRates.Common}" Text="{Binding FrameRate}" />
+                </v:SettingRow>
+                <v:SettingRow Header="Encoder" Description="{Binding Encoder.Notes}">
+                  <ComboBox Width="340" ItemsSource="{Binding Catalog.Encoders}" SelectedItem="{Binding Encoder}" ItemTemplate="{StaticResource CodecTemplate}" SelectionBoxItemTemplate="{StaticResource CodecShortTemplate}" />
+                </v:SettingRow>
+              </StackPanel>
+            </StackPanel>
+          </Border>
+        </DataTemplate>
+      </ItemsControl.ItemTemplate>
+    </ItemsControl>
+  </StackPanel>
+</UserControl>

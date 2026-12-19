@@ -1,0 +1,20 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:v="using:ScreenRecorder.UI.Views" xmlns:vm="using:ScreenRecorder.UI.ViewModels"
+             x:Class="ScreenRecorder.UI.Views.TimecodePage" x:DataType="vm:TimecodeViewModel">
+  <Border Classes="group">
+    <StackPanel>
+      <v:SettingRow Header="Start timecode" Description="Written to every track so editors can line them up">
+        <ComboBox Width="200" ItemsSource="{Binding Modes}" SelectedIndex="{Binding Mode}" />
+      </v:SettingRow>
+      <v:SettingRow Header="Custom start" Description="HH:MM:SS:FF" IsVisible="{Binding IsCustom}">
+        <TextBox Width="200" Text="{Binding CustomStart}" FontFamily="{StaticResource MonoFont}" />
+      </v:SettingRow>
+      <v:SettingRow Header="Start on a whole second" Description="Frame-exact sync between tracks with different frame rates" IsVisible="{Binding IsTimeOfDay}">
+        <ToggleSwitch IsChecked="{Binding AlignToSecond}" />
+      </v:SettingRow>
+      <v:SettingRow Header="Drop-frame timecode" Description="For tracks at 29.97 or 59.94 fps">
+        <ToggleSwitch IsChecked="{Binding DropFrame}" />
+      </v:SettingRow>
+    </StackPanel>
+  </Border>
+</UserControl>
