@@ -11,7 +11,7 @@ A Windows recorder that captures every source as a **separate, time-aligned trac
 | Mouse | Position samples at a fixed rate + clicks / wheel (+ optional raw moves) | `mouse.csv` |
 | Cursor overlay | Transparent video of the cursor and click ripples, rendered from `mouse.csv` | `cursor-overlay.mov` |
 | Session | Manifest with clock, timecode and per-track stats | `session.json` |
-| Timeline | All tracks stacked at the same start | `timeline.otio` |
+| Timeline | All tracks stacked at the same start, cameras as circles in the corner (for Resolve) | `timeline.otio` |
 
 Each video track has its own frame rate (e.g. screen at 60 fps, webcam at 30 fps; 23.976/29.97/59.94 supported).
 
@@ -130,6 +130,10 @@ The `resolve/` folder holds a Resolve plugin: a Fusion Fuse, an Edit-page genera
 ## Importing into an editor
 
 * **DaVinci Resolve**: *File → Import → Timeline…* → `timeline.otio`. Or select the clips and use *Auto Sync Audio → Based on Timecode*.
+  * **Webcam as a circle.** By default the imported timeline already shows each camera as a circle in the bottom-right corner, over the screen (more cameras line up to its left). Change it under *Output → Cameras in timeline*. `camera-N_*.mov` itself stays full size and uncropped.
+  * The circle is a track matte: `camera-N_circle-matte.png` (*Composite Mode: Alpha*) directly below the camera (*Foreground*). Keep those two tracks next to each other, and cut them together. To move or resize the circle, select both clips and change Zoom/Position in the Inspector.
+  * The corner is worked out for a 16:9 timeline. For another shape set `cameraOverlay.timelineWidth`/`timelineHeight` in the settings file before recording.
+  * Other editors ignore the placement: the matte would show as a white circle, so pick *Full frame* for them.
 * **Premiere Pro**: select all files → *Merge Clips* or *Synchronize* → *Timecode*.
 * **Anything else**: drop all files at the same start position. They are equal length and start at the same instant.
 
