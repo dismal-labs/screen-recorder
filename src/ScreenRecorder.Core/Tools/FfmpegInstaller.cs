@@ -67,13 +67,16 @@ public static partial class FfmpegInstaller
         return ffmpeg ?? throw new InvalidDataException("The download did not contain bin/ffmpeg.exe.");
     }
 
+    /// <summary>No bytes for this long during the download counts as a stall and moves on to the next source.</summary>
+    public static TimeSpan StallTimeout { get; set; } = TimeSpan.FromSeconds(45);
+
     /// <summary>
-    /// Tries each source in turn. Progress reports (bytes downloaded, total bytes or null, source name).
-    /// Returns the installed ffmpeg.exe path.
+    /// Tries each source in turn. <paramref name="progress"/> reports (bytes downloaded, total bytes or null, source
+    /// name); <paramref name="status"/> reports each step in words. Returns the installed ffmpeg.exe path.
     /// </summary>
     public static async Task<string> InstallAsync(HttpClient http, string? installDir = null,
         IProgress<(long Done, long? Total, string Source)>? progress = null, CancellationToken ct = default,
-        IReadOnlyList<Source>? sources = null)
+        IReadOnlyList<Source>? sources = null, IProgress<string>? status = null)
     {
         installDir ??= DefaultInstallDir;
         var errors = new List<string>();
@@ -82,42 +85,75 @@ public static partial class FfmpegInstaller
             var tmpZip = Path.Combine(Path.GetTempPath(), $"screenrecorder-ffmpeg-{Guid.NewGuid():N}.zip");
             try
             {
-                var checksumText = await http.GetStringAsync(src.ChecksumUrl, ct);
-                var expected = ParseSha256(checksumText, src.ZipFileName)
-                               ?? throw new InvalidDataException("no checksum found for " + src.ZipFileName);
-
-                using (var resp = await http.GetAsync(src.ZipUrl, HttpCompletionOption.ResponseHeadersRead, ct))
+                status?.Report($"Getting checksum from {src.Name}: {src.ChecksumUrl}");
+                string checksumText;
+                using (var cts = CancellationTokenSource.CreateLinkedTokenSource(ct))
                 {
-                    resp.EnsureSuccessStatusCode();
+                    cts.CancelAfter(TimeSpan.FromSeconds(30));
+                    using var resp = await http.GetAsync(src.ChecksumUrl, cts.Token).ConfigureAwait(false);
+                    if (!resp.IsSuccessStatusCode)
+                        throw new HttpRequestException($"checksum request returned HTTP {(int)resp.StatusCode} {resp.ReasonPhrase}");
+                    checksumText = await resp.Content.ReadAsStringAsync(cts.Token).ConfigureAwait(false);
+                }
+                var expected = ParseSha256(checksumText, src.ZipFileName)
+                               ?? throw new InvalidDataException("no checksum for " + src.ZipFileName + " in the checksum file");
+                status?.Report($"Expected SHA-256 {expected[..16]}…");
+
+                status?.Report($"Downloading {src.ZipUrl}");
+                using (var stall = CancellationTokenSource.CreateLinkedTokenSource(ct))
+                {
+                    stall.CancelAfter(TimeSpan.FromSeconds(60));   // until response headers arrive
+                    using var resp = await http.GetAsync(src.ZipUrl, HttpCompletionOption.ResponseHeadersRead, stall.Token).ConfigureAwait(false);
+                    if (!resp.IsSuccessStatusCode)
+                        throw new HttpRequestException($"download returned HTTP {(int)resp.StatusCode} {resp.ReasonPhrase}");
                     long? total = resp.Content.Headers.ContentLength;
-                    await using var body = await resp.Content.ReadAsStreamAsync(ct);
+                    status?.Report(total is > 0 ? $"Size {total.Value / 1048576.0:F1} MB" : "Size unknown");
+                    await using var body = await resp.Content.ReadAsStreamAsync(stall.Token).ConfigureAwait(false);
                     await using var file = File.Create(tmpZip);
                     using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
                     var buffer = new byte[1 << 16];
                     long done = 0, lastReport = 0;
-                    int n;
-                    while ((n = await body.ReadAsync(buffer, ct)) > 0)
+                    progress?.Report((0, total, src.Name));
+                    while (true)
                     {
-                        await file.WriteAsync(buffer.AsMemory(0, n), ct);
+                        stall.CancelAfter(StallTimeout);
+                        int n;
+                        try { n = await body.ReadAsync(buffer, stall.Token).ConfigureAwait(false); }
+                        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+                        {
+                            throw new TimeoutException($"download stalled (no data for {StallTimeout.TotalSeconds:F0} s at {done / 1048576} MB)");
+                        }
+                        if (n == 0) break;
+                        await file.WriteAsync(buffer.AsMemory(0, n), ct).ConfigureAwait(false);
                         sha.AppendData(buffer, 0, n);
                         done += n;
-                        if (done - lastReport > 512 * 1024) { progress?.Report((done, total, src.Name)); lastReport = done; }
+                        if (done - lastReport > 256 * 1024) { progress?.Report((done, total, src.Name)); lastReport = done; }
                     }
                     progress?.Report((done, total, src.Name));
+                    if (total is > 0 && done != total)
+                        throw new IOException($"download ended early ({done} of {total} bytes)");
+                    status?.Report("Verifying checksum…");
                     var actual = Convert.ToHexStringLower(sha.GetHashAndReset());
                     if (actual != expected)
                         throw new InvalidDataException($"checksum mismatch (expected {expected[..12]}…, got {actual[..12]}…)");
+                    status?.Report("Checksum OK");
                 }
-                return ExtractTools(tmpZip, installDir);
+                status?.Report($"Extracting ffmpeg.exe and ffprobe.exe to {installDir}");
+                var exe = await Task.Run(() => ExtractTools(tmpZip, installDir), ct).ConfigureAwait(false);
+                status?.Report("Installed " + exe);
+                return exe;
             }
-            catch (OperationCanceledException) { throw; }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
             catch (Exception ex)
             {
-                errors.Add($"{src.Name}: {ex.Message}");
+                var msg = ex is TaskCanceledException ? "timed out" : ex.Message;
+                if (ex.InnerException is { } inner && ex is not TimeoutException) msg += " (" + inner.Message + ")";
+                errors.Add($"{src.Name}: {msg}");
+                status?.Report($"FAILED from {src.Name}: {msg}");
             }
             finally
             {
-                try { File.Delete(tmpZip); } catch (IOException) { }
+                try { File.Delete(tmpZip); } catch (IOException) { } catch (UnauthorizedAccessException) { }
             }
         }
         throw new InvalidOperationException("Could not download ffmpeg:\n" + string.Join("\n", errors));

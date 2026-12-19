@@ -105,3 +105,53 @@ public class FfmpegInstallerTests
         public void Report((long Done, long? Total, string Source) value) => a(value);
     }
 }
+
+public class FfmpegInstallerStallTests
+{
+    private sealed class StallingStream : Stream
+    {
+        private bool _sent;
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ct = default)
+        {
+            if (!_sent) { _sent = true; buffer.Span[0] = 1; return 1; }
+            await Task.Delay(Timeout.Infinite, ct);
+            return 0;
+        }
+        public override int Read(byte[] b, int o, int c) => throw new NotSupportedException();
+        public override bool CanRead => true; public override bool CanSeek => false; public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => 0; set { } }
+        public override void Flush() { }
+        public override long Seek(long o, SeekOrigin s) => throw new NotSupportedException();
+        public override void SetLength(long v) { }
+        public override void Write(byte[] b, int o, int c) { }
+    }
+
+    private sealed class Handler : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage r, CancellationToken ct) =>
+            Task.FromResult(r.RequestUri!.AbsolutePath.EndsWith(".sha256")
+                ? new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent(new string('a', 64)) }
+                : new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StreamContent(new StallingStream()) });
+    }
+
+    [Fact]
+    public async Task StalledDownloadFailsWithReadableMessage()
+    {
+        var old = FfmpegInstaller.StallTimeout;
+        FfmpegInstaller.StallTimeout = TimeSpan.FromMilliseconds(300);
+        try
+        {
+            var steps = new List<string>();
+            var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => FfmpegInstaller.InstallAsync(new HttpClient(new Handler()),
+                Path.GetTempPath(), sources: [new("s", "https://s/f.zip", "https://s/f.zip.sha256", "f.zip")],
+                status: new Sync(steps.Add)));
+            Assert.Contains("stalled", ex.Message);
+            Assert.Contains(steps, s => s.StartsWith("Getting checksum"));
+            Assert.Contains(steps, s => s.StartsWith("FAILED"));
+        }
+        finally { FfmpegInstaller.StallTimeout = old; }
+    }
+
+    private sealed class Sync(Action<string> a) : IProgress<string> { public void Report(string v) => a(v); }
+}

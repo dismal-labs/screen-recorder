@@ -6,7 +6,9 @@ ScreenRecorder - getting started on Windows 10 (2004+) / 11
 
 2. ffmpeg (used for video encoding and cameras): nothing to do in advance.
    On first start the app offers "Download ffmpeg" - click Yes. It downloads the
-   official build (~90 MB), checks its checksum and installs it for the app only.
+   official build (~120 MB), checks its checksum and installs it for the app only.
+   A "Downloading ffmpeg" window shows each step; if it fails, the reason is shown
+   there and in %LOCALAPPDATA%\ScreenRecorder\logs\ScreenRecorder.log.
    (Prefer to manage it yourself? winget install Gyan.FFmpeg, or put ffmpeg.exe
    next to ScreenRecorder.exe.)
 

@@ -87,7 +87,7 @@ public sealed class MainForm : Form
     private readonly TextBox _txtProject = new() { Width = 200, PlaceholderText = "optional" };
     private readonly TextBox _txtFfmpeg = new() { Width = 300, PlaceholderText = "auto-detect (app folder or PATH)" };
     private readonly Label _lblFfmpeg = new() { AutoSize = true };
-    private readonly Button _btnGetFfmpeg = new() { Text = "Download ffmpeg (≈90 MB, one time)", AutoSize = true, Visible = false };
+    private readonly Button _btnGetFfmpeg = new() { Text = "Download ffmpeg (≈120 MB, one time)", AutoSize = true, Visible = false };
     private bool _offeredFfmpeg;
     private readonly CheckBox _chkOtio = new() { Text = "Write OpenTimelineIO timeline (timeline.otio)", AutoSize = true };
     private readonly CheckBox _chkExclude = new() { Text = "Hide this window from recordings", AutoSize = true };
@@ -273,6 +273,7 @@ public sealed class MainForm : Form
         }
         finally { _loading = false; }
         ApplyCaptureExclusion();
+        Log($"ScreenRecorder started (log file: {LogFile}).");
         Log("Ready. Ctrl+Alt+R starts/stops recording from anywhere.");
         await DetectFfmpegAsync();
         if (_ffmpeg is null && !_offeredFfmpeg)
@@ -280,7 +281,7 @@ public sealed class MainForm : Form
             _offeredFfmpeg = true;
             var answer = MessageBox.Show(this,
                 "ScreenRecorder uses ffmpeg to encode video and to read cameras, and it isn't installed.\n\n" +
-                "Download it now? (about 90 MB from gyan.dev, the official Windows build site; the file is checked " +
+                "Download it now? (about 120 MB from gyan.dev, the official Windows build site; the file is checked " +
                 "against the site's published SHA-256 and installed just for this app in\n" +
                 FfmpegInstaller.DefaultInstallDir + ")\n\n" +
                 "Choose No to install it yourself (winget install Gyan.FFmpeg) or set its path under Output.",
@@ -293,26 +294,18 @@ public sealed class MainForm : Form
     private async Task DownloadFfmpegAsync()
     {
         _btnGetFfmpeg.Enabled = false;
-        _lblFfmpeg.ForeColor = SystemColors.ControlText;
         try
         {
-            using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(30) };
-            http.DefaultRequestHeaders.UserAgent.ParseAdd("ScreenRecorder/1.0");
-            var progress = new Progress<(long Done, long? Total, string Source)>(p =>
-                _lblFfmpeg.Text = p.Total is > 0
-                    ? $"Downloading ffmpeg from {p.Source}: {p.Done * 100 / p.Total.Value}%  ({p.Done / 1048576} of {p.Total.Value / 1048576} MB)"
-                    : $"Downloading ffmpeg from {p.Source}: {p.Done / 1048576} MB");
-            _lblFfmpeg.Text = "Downloading ffmpeg…";
-            var path = await FfmpegInstaller.InstallAsync(http, progress: progress);
-            Log($"ffmpeg installed: {path}");
+            using var dlg = new FfmpegDownloadForm(Log);
+            var ok = dlg.ShowDialog(this) == DialogResult.OK;
+            if (ok) Log($"ffmpeg installed: {dlg.InstalledPath}");
             await DetectFfmpegAsync();
             if (_ffmpeg is not null) await RefreshCamerasAsync();
         }
         catch (Exception ex)
         {
-            _lblFfmpeg.ForeColor = Color.Firebrick;
-            _lblFfmpeg.Text = "ffmpeg download failed – see the log. You can install it with:  winget install Gyan.FFmpeg";
-            Log(ex.Message);
+            Log("ffmpeg download error: " + ex);
+            MessageBox.Show(this, ex.Message + "\n\nLog file: " + LogFile, "ffmpeg download", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
         finally { _btnGetFfmpeg.Enabled = true; }
     }
@@ -757,10 +750,26 @@ public sealed class MainForm : Form
         _btnStart.BackColor = recording ? Color.MistyRose : SystemColors.Control;
     }
 
+    public static readonly string LogFile = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ScreenRecorder", "logs", "ScreenRecorder.log");
+    private static readonly object LogFileLock = new();
+
     private void Log(string message)
     {
-        if (InvokeRequired) { BeginInvoke(() => Log(message)); return; }
-        _txtLog.AppendText($"{DateTime.Now:HH:mm:ss}  {message}{Environment.NewLine}");
+        var line = $"{DateTime.Now:HH:mm:ss}  {message}";
+        lock (LogFileLock)
+        {
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(LogFile)!);
+                File.AppendAllText(LogFile, $"{DateTime.Now:yyyy-MM-dd} {line}{Environment.NewLine}");
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+        if (IsDisposed) return;
+        if (InvokeRequired) { BeginInvoke(() => _txtLog.AppendText(line + Environment.NewLine)); return; }
+        _txtLog.AppendText(line + Environment.NewLine);
     }
 
     private static void OpenFolder(string path)
