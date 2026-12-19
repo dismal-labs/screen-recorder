@@ -18,6 +18,8 @@ public sealed class SessionManifest
     public ClockInfo Clock { get; set; } = new();
     public TimecodeInfo Timecode { get; set; } = new();
     public double DurationSeconds { get; set; }
+    /// <summary>Camera layout used in timeline.otio; null in sessions recorded before it existed (full frame).</summary>
+    public CameraOverlaySettings? CameraOverlay { get; set; }
     public List<TrackInfo> Tracks { get; set; } = [];
     public List<string> Warnings { get; set; } = [];
 

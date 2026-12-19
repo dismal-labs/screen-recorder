@@ -14,6 +14,11 @@ public sealed partial class OutputViewModel(IPlatformBackend backend, IShell she
     [ObservableProperty] public partial string? Folder { get; set; }
     [ObservableProperty] public partial string? Project { get; set; }
     [ObservableProperty] public partial bool WriteOtio { get; set; }
+    /// <summary>Index into <see cref="CameraLayouts"/>, which is in the order of <see cref="CameraOverlayStyle"/>.</summary>
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsCameraCircle))] public partial int CameraLayout { get; set; }
+    [ObservableProperty] public partial decimal? CameraCircleSize { get; set; }
+    public IReadOnlyList<string> CameraLayouts { get; } = ["Full frame", "Circle, bottom right (Resolve)"];
+    public bool IsCameraCircle => CameraLayout == (int)CameraOverlayStyle.CircleBottomRight;
     [ObservableProperty] public partial bool ExcludeWindow { get; set; }
 
     public override string Summary => string.IsNullOrWhiteSpace(Folder) ? "No folder chosen" : Folder.TrimEnd('/', '\\').Split('/', '\\')[^1];
@@ -42,6 +47,8 @@ public sealed partial class OutputViewModel(IPlatformBackend backend, IShell she
         Folder = s.OutputFolder;
         Project = s.Project;
         WriteOtio = s.WriteOtioTimeline;
+        CameraLayout = (int)s.CameraOverlay.Style;
+        CameraCircleSize = (decimal)Math.Clamp(s.CameraOverlay.SizePercent, 5, 90);
         ExcludeWindow = s.ExcludeRecorderWindowFromCapture;
         ffmpeg.ConfiguredPath = s.FfmpegPath;
         ApplyExclusion();
@@ -52,6 +59,8 @@ public sealed partial class OutputViewModel(IPlatformBackend backend, IShell she
         s.OutputFolder = Folder?.Trim() ?? "";
         s.Project = Project?.Trim() ?? "";
         s.WriteOtioTimeline = WriteOtio;
+        s.CameraOverlay.Style = (CameraOverlayStyle)Math.Max(0, CameraLayout);
+        if (CameraCircleSize is { } size) s.CameraOverlay.SizePercent = (double)size;
         s.ExcludeRecorderWindowFromCapture = ExcludeWindow;
         s.FfmpegPath = ffmpeg.ConfiguredPath?.Trim() ?? "";
     }

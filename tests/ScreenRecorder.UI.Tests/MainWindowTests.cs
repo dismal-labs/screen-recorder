@@ -20,6 +20,7 @@ public class MainWindowTests : UiTest
         var s = new RecordingSettings
         {
             OutputFolder = "/somewhere", Project = "Demo", FfmpegPath = "/ffmpeg", WriteOtioTimeline = false, ExcludeRecorderWindowFromCapture = false,
+            CameraOverlay = new CameraOverlaySettings { Style = CameraOverlayStyle.FullFrame, SizePercent = 35, MarginPercent = 6 },
             Screen = new ScreenSettings
             {
                 Source = CaptureSourceKind.Region, MonitorDevice = @"\\.\DISPLAY2", RegionX = -10, RegionY = 20, RegionWidth = 640, RegionHeight = 480,
