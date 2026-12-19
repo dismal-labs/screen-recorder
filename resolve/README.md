@@ -23,7 +23,7 @@ Run `install.ps1` (right-click → *Run with PowerShell*), then restart Resolve.
    * **Cursor Size**, **Drop Shadow**, **Click Ripples**, **Ripple Duration**, **Left/Right Click Color**, **Show Held Button**.
 5. **After changing the edit, run the script again** (step 3). Resolve doesn't tell plugins when the timeline changes.
 
-Record with *Draw cursor into video* off, so only this cursor is visible.
+Record with *Cursor: Not in video* in the recorder, so only this cursor is visible.
 
 ### How it maps the edit
 

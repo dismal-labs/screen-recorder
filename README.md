@@ -29,7 +29,8 @@ Each video track has its own frame rate (e.g. screen at 60 fps, webcam at 30 fps
 4. **Audio**: tick any output devices (system audio) and any microphones. Each becomes its own WAV.
 5. **Mouse track**: choose a sample rate (default 120 Hz). Optionally log every raw move.
 6. **Timecode**: *Time of day* (default), *Zero* or a *Custom* start such as `01:00:00:00`.
-7. Press **Start** or **Ctrl+Alt+R** from anywhere. Press again to stop. Each take goes into its own folder under the output folder.
+7. **Cursor**: choose *Not in video – separate track only* (default) or *In the video (burned in)*. Either way the mouse is also recorded separately in `mouse.csv`. Keep it out of the video if you want to restyle, smooth or zoom on the cursor in the edit.
+8. Press **Start** or **Ctrl+Alt+R** from anywhere. Press again to stop. Each take goes into its own folder under the output folder.
 
 By default the recorder window hides itself from captures.
 
@@ -65,7 +66,7 @@ time_s,frame,timecode,event,button,wheel_delta,screen_x,screen_y,video_x,video_y
 * `norm_*` are 0–1 coordinates.
 * `buttons_down` lists the held buttons, e.g. `left|right`.
 
-Rows are sorted by time. To render a custom cursor or auto-zoom in the editor, set *Draw cursor into video* off.
+Rows are sorted by time. To render a custom cursor or auto-zoom in the editor, record with *Cursor: Not in video*.
 
 ## Cursor overlay (transparent cursor video)
 
@@ -77,7 +78,7 @@ The overlay shows:
 * an expanding ripple for each click (amber for left, blue for right);
 * a soft disc while a button is held, which marks drags.
 
-By default the cursor size follows the captured monitor's display scaling, so it matches the real cursor. Record with *Draw cursor into video* off, so the screen video has no cursor and you can restyle, hide or zoom it independently.
+By default the cursor size follows the captured monitor's display scaling, so it matches the real cursor. Record with *Cursor: Not in video*, so the screen video has no cursor and you can restyle, hide or zoom it independently.
 
 * **In the app:** the overlay is rendered automatically after each take (Mouse → *Render transparent cursor video*). Use **Render cursor overlay for a session…** for older takes.
 * **Command line (Windows/macOS/Linux):**

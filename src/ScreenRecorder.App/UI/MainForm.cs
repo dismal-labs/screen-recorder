@@ -44,7 +44,7 @@ public sealed class MainForm : Form
     private readonly NumericUpDown _numX = Num(-32768, 32767), _numY = Num(-32768, 32767), _numW = Num(16, 16384), _numH = Num(16, 16384);
     private readonly ComboBox _cboFps = new() { Width = 80 };
     private readonly ComboBox _cboEncoder = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 330 };
-    private readonly CheckBox _chkCursor = new() { Text = "Draw cursor into video", AutoSize = true };
+    private readonly ComboBox _cboCursor = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 330 };
     private readonly CheckBox _chkHideBorder = new() { Text = "Hide yellow capture border (Win11)", AutoSize = true };
     private readonly TextBox _txtExtraArgs = new() { Width = 330, PlaceholderText = "extra ffmpeg output args (optional)" };
 
@@ -135,6 +135,7 @@ public sealed class MainForm : Form
         foreach (var p in EncoderPreset.All) { _cboEncoder.Items.Add(p.DisplayName); _cboCamEncoder.Items.Add(p.DisplayName); }
         _cboSampleFormat.Items.AddRange(["32-bit float", "24-bit PCM", "16-bit PCM"]);
         _cboTcMode.Items.AddRange(["Time of day", "Zero (00:00:00:00)", "Custom start"]);
+        _cboCursor.Items.AddRange(["Not in video – separate track only (best for editing)", "In the video (burned in) – plus separate track"]);
         _cboOverlayCodec.Items.AddRange(["ProRes 4444 + alpha", "QuickTime Animation (lossless)", "PNG in MOV (lossless)"]);
 
         var screen = Group("Screen video",
@@ -145,7 +146,7 @@ public sealed class MainForm : Form
             Row(L("            W"), _numW, L("H"), _numH),
             Row(L("Frame rate"), _cboFps, L("fps")),
             Row(L("Encoder"), _cboEncoder),
-            Row(_chkCursor),
+            Row(L("Cursor"), _cboCursor),
             Row(_chkHideBorder),
             Row(L("Args"), _txtExtraArgs));
 
@@ -166,7 +167,7 @@ public sealed class MainForm : Form
             Row(L("Format"), _cboSampleFormat, L("  Latency comp. (ms)"), _numLatency),
             _chkKeepAlive);
 
-        var mouse = Group("Mouse track",
+        var mouse = Group("Mouse track (always recorded separately as mouse.csv)",
             _chkMouse,
             Row(L("Position samples per second"), _numMouseHz),
             _chkRawMoves,
@@ -508,7 +509,7 @@ public sealed class MainForm : Form
         _numH.Value = Math.Clamp(s.Screen.RegionHeight, 16, 16384);
         _cboFps.Text = s.Screen.FrameRate;
         _cboEncoder.SelectedIndex = IndexOfPreset(s.Screen.EncoderPreset);
-        _chkCursor.Checked = s.Screen.CaptureCursor;
+        _cboCursor.SelectedIndex = s.Screen.CaptureCursor ? 1 : 0;
         _chkHideBorder.Checked = s.Screen.HideCaptureBorder;
         _txtExtraArgs.Text = s.Screen.ExtraFfmpegArgs ?? "";
 
@@ -549,7 +550,7 @@ public sealed class MainForm : Form
         s.Screen.RegionHeight = (int)_numH.Value;
         s.Screen.FrameRate = _cboFps.Text.Trim();
         s.Screen.EncoderPreset = EncoderPreset.All[Math.Max(0, _cboEncoder.SelectedIndex)].Id;
-        s.Screen.CaptureCursor = _chkCursor.Checked;
+        s.Screen.CaptureCursor = _cboCursor.SelectedIndex == 1;
         s.Screen.HideCaptureBorder = _chkHideBorder.Checked;
         s.Screen.ExtraFfmpegArgs = string.IsNullOrWhiteSpace(_txtExtraArgs.Text) ? null : _txtExtraArgs.Text.Trim();
 
@@ -665,7 +666,12 @@ public sealed class MainForm : Form
             foreach (var w in manifest.Warnings) Log("   ⚠ " + w);
             _lblStatus.Text = $"Saved: {session.Folder}";
             if (_settings.Mouse.RenderOverlay && manifest.Tracks.Any(t => t.Kind == "mouse") && manifest.Tracks.Any(t => t.Role == "screen" && t.Error is null))
-                await RenderOverlayAsync(session.Folder);
+            {
+                if (_settings.Screen.CaptureCursor)
+                    Log("Cursor is burned into the video, so the cursor overlay wasn't rendered (it would show a second cursor). Use 'Render cursor overlay…' if you want it anyway.");
+                else
+                    await RenderOverlayAsync(session.Folder);
+            }
         }
         catch (Exception ex)
         {
