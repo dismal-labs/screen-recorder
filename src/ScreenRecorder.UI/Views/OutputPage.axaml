@@ -1,0 +1,58 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:v="using:ScreenRecorder.UI.Views" xmlns:vm="using:ScreenRecorder.UI.ViewModels"
+             x:Class="ScreenRecorder.UI.Views.OutputPage" x:DataType="vm:OutputViewModel">
+  <StackPanel>
+    <Border Classes="group">
+      <StackPanel>
+        <v:SettingRow Header="Folder" Description="Each recording gets its own folder in here">
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <TextBox Width="300" Text="{Binding Folder}" AutomationProperties.Name="Output folder" />
+            <Button Content="Browse…" Command="{Binding BrowseCommand}" />
+            <Button Content="Open" Command="{Binding OpenCommand}" />
+          </StackPanel>
+        </v:SettingRow>
+        <v:SettingRow Header="Project name" Description="Added to folder names and track titles">
+          <TextBox Width="300" Text="{Binding Project}" PlaceholderText="Optional" />
+        </v:SettingRow>
+        <v:SettingRow Header="Write an editor timeline" Description="timeline.otio opens with all tracks in place">
+          <ToggleSwitch IsChecked="{Binding WriteOtio}" />
+        </v:SettingRow>
+        <v:SettingRow Header="Cameras in the timeline" Description="The camera files themselves stay full size" IsVisible="{Binding WriteOtio}">
+          <ComboBox Width="300" ItemsSource="{Binding CameraLayouts}" SelectedIndex="{Binding CameraLayout}" AutomationProperties.Name="Cameras in the timeline" />
+        </v:SettingRow>
+        <v:SettingRow Header="Circle size" Description="Percent of the picture height">
+          <v:SettingRow.IsVisible>
+            <MultiBinding Converter="{x:Static BoolConverters.And}">
+              <Binding Path="WriteOtio" />
+              <Binding Path="IsCameraCircle" />
+            </MultiBinding>
+          </v:SettingRow.IsVisible>
+          <NumericUpDown Value="{Binding CameraCircleSize}" Minimum="5" Maximum="90" Increment="5" AutomationProperties.Name="Circle size" />
+        </v:SettingRow>
+        <v:SettingRow Header="Hide ScreenRecorder from recordings" IsVisible="{Binding Capabilities.ExcludeOwnWindow}">
+          <ToggleSwitch IsChecked="{Binding ExcludeWindow}" />
+        </v:SettingRow>
+      </StackPanel>
+    </Border>
+
+    <TextBlock Classes="section" Text="ffmpeg" />
+    <Border Classes="group" DataContext="{Binding Ffmpeg}">
+      <StackPanel>
+        <StackPanel Margin="16,14" Spacing="10">
+          <TextBlock Classes="muted" Classes.danger="{Binding HasProblem}" Text="{Binding Status}" />
+          <StackPanel Spacing="10" IsVisible="{Binding IsDownloading}">
+            <ProgressBar Value="{Binding Progress}" IsIndeterminate="{Binding IsProgressUnknown}" AutomationProperties.Name="ffmpeg download" />
+            <Button Content="Cancel download" Command="{Binding CancelDownloadCommand}" />
+          </StackPanel>
+          <Button Content="Download ffmpeg (about 120 MB)" Command="{Binding DownloadCommand}" IsVisible="{Binding CanDownload}" />
+        </StackPanel>
+        <v:SettingRow Header="Location" Description="Leave empty to find it automatically">
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <TextBox Name="FfmpegPath" Width="300" Text="{Binding ConfiguredPath}" PlaceholderText="Automatic" AutomationProperties.Name="ffmpeg location" />
+            <Button Content="Browse…" Command="{Binding BrowseCommand}" />
+          </StackPanel>
+        </v:SettingRow>
+      </StackPanel>
+    </Border>
+  </StackPanel>
+</UserControl>

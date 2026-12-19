@@ -18,6 +18,9 @@ public static class CaptureGeometry
         return new RectI(x1, y1, w, h);
     }
 
+    public static string ClippedWarning(RectI region, RectI clipped) =>
+        $"Region {region} was clipped to {clipped} (regions must lie on a single monitor; sizes must be even).";
+
     /// <summary>Picks the monitor with the largest overlap with <paramref name="region"/>.</summary>
     public static int BestMonitorIndex(RectI region, IReadOnlyList<RectI> monitors)
     {

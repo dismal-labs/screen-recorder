@@ -123,7 +123,7 @@ public class LayoutTests
         public int Width => image.Width;
         public int Height => image.Height;
         public string? Error => null;
-        public void Start()
+        public void Start(CancellationToken ct)
         {
             Thread.Sleep(50);
             if (failure is not null) throw new InvalidOperationException(failure);
@@ -191,6 +191,42 @@ public class LayoutTests
         engine.Stop();
         await engine.Completion.WaitAsync(TimeSpan.FromSeconds(5));
         Assert.Equal(["1", "100", "101", "mic"], inputs.Released.Order());
+    }
+
+    /// <summary>Waits in Start like a system picker that nobody answers.</summary>
+    private sealed class PendingPicture : IPreviewPicture
+    {
+        public volatile bool Waiting, Disposed;
+        public string Name => "Screen";
+        public int Width => throw new InvalidOperationException("The size isn't known before Start has returned.");
+        public int Height => Width;
+        public string? Error => null;
+        public void Start(CancellationToken ct) { Waiting = true; ct.WaitHandle.WaitOne(); ct.ThrowIfCancellationRequested(); }
+        public bool TryCopyLatest(Span<byte> destination) => false;
+        public void Dispose() => Disposed = true;
+    }
+
+    private sealed class PendingInputs : IPreviewInputs
+    {
+        public readonly PendingPicture Screen = new();
+        public IPreviewPicture? OpenScreen() => Screen;
+        public int CameraCount => 0;
+        public IPreviewPicture OpenCamera(int index) => throw new ArgumentOutOfRangeException(nameof(index));
+        public IReadOnlyList<IPreviewMicrophone> OpenMicrophones() => [];
+        public IDisposable? RaiseTimerResolution() => null;
+    }
+
+    [Fact]
+    public async Task EngineDrawsAndStopsWhileASourceIsStillOpening()
+    {
+        var inputs = new PendingInputs();
+        var engine = new LayoutPreviewEngine(inputs, _ => { }) { ViewSize = new(320, 180) };
+        engine.Start();
+        await Until(() => { bool drawn = false; engine.WithFrame(_ => drawn = true); return drawn && inputs.Screen.Waiting; });
+        Assert.Contains("opening", engine.Status);
+        engine.Stop();
+        await engine.Completion.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.True(inputs.Screen.Disposed);
     }
 
     [Fact]

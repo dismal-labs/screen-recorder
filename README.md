@@ -1,39 +1,59 @@
 # ScreenRecorder
 
-A Windows recorder that captures every source as a **separate, time-aligned track** for later editing:
+A recorder for Windows, macOS and Linux that captures every source as a **separate, time-aligned track** for later editing:
 
 | Track | Source | Output file |
 |---|---|---|
 | Screen video | Full monitor, a **window** (e.g. a browser, even when covered) or a **region** | `screen.mov` |
-| Camera video | Any number of webcams / capture cards (Media Foundation) | `camera-N_<name>.mov` |
-| System audio | Any number of **output devices** (WASAPI loopback), one file each | `audio-N_system_<device>.wav` |
+| Camera video | Any number of webcams / capture cards | `camera-N_<name>.mov` |
+| System audio | Any number of **output devices**, one file each (on macOS: the mix of everything playing) | `audio-N_system_<device>.wav` |
 | Mic / line in | Any number of input devices, one file each | `audio-N_input_<device>.wav` |
 | Mouse | Position samples at a fixed rate + clicks / wheel (+ optional raw moves) | `mouse.csv` |
 | Cursor overlay | Transparent video of the cursor and click ripples, rendered from `mouse.csv` | `cursor-overlay.mov` |
 | Session | Manifest with clock, timecode and per-track stats | `session.json` |
-| Timeline | All tracks stacked at the same start | `timeline.otio` |
+| Timeline | All tracks stacked at the same start, cameras as circles in the corner (for Resolve) | `timeline.otio` |
 
 Each video track has its own frame rate (e.g. screen at 60 fps, webcam at 30 fps; 23.976/29.97/59.94 supported).
 
 ## Requirements
 
-* Windows 10 2004 (build 19041) or later. Windows 11 is needed to hide the yellow capture border.
-* **Nothing else.** Encoding (H.264/HEVC through Windows Media Foundation, PNG lossless), cameras and the cursor overlay are built in. On Windows N/KN editions install the *Media Feature Pack* for Media Foundation.
-* **ffmpeg is optional.** It only adds the ffmpeg presets (x264, NVENC/QSV/AMF via ffmpeg, ProRes, FFV1) and the ProRes/Animation overlay codecs. *Output → Download ffmpeg* fetches the gyan.dev build from its GitHub releases (fast CDN), falling back to gyan.dev itself and BtbN's builds,, verifies the published SHA-256 and installs it into `%LOCALAPPDATA%\ScreenRecorder\ffmpeg`. A copy next to `ScreenRecorder.exe`, on PATH (`winget install Gyan.FFmpeg`) or set under *Output* also works. Without ffmpeg those presets are shown as *[needs ffmpeg]*.
-* To build: .NET 10 SDK (`publish.ps1`). Building also works from Linux/macOS (`EnableWindowsTargeting`).
+| | Windows | macOS | Linux |
+|---|---|---|---|
+| Version | 10 2004 (build 19041) or later; 11 to hide the yellow capture border | 14 or later | X11, or Wayland with PipeWire and an xdg-desktop-portal backend |
+| Screen | Windows.Graphics.Capture | ScreenCaptureKit | XShm / XComposite, or the desktop portal |
+| Audio | WASAPI | CoreAudio; system audio through ScreenCaptureKit | PulseAudio or PipeWire |
+| Cameras | Media Foundation | AVFoundation | V4L2, read through **ffmpeg** |
+| Built-in H.264/HEVC | Media Foundation | VideoToolbox | none: use an ffmpeg preset, or PNG |
+| Mouse | position, buttons, wheel | the same; the wheel needs the *Input Monitoring* permission | X11: the same. Wayland: see below |
+| Hotkey | Ctrl+Alt+R | Control+Option+R | Ctrl+Alt+R on X11, none on Wayland |
+
+**The macOS version has not been run on a Mac yet.**
+
+* **ffmpeg is optional** on Windows and macOS. It only adds the ffmpeg presets (x264, GPU encoders, ProRes, FFV1) and the ProRes/Animation overlay codecs. On Linux, install it: without it there are no cameras and only PNG video.
+* *Output → Download ffmpeg* fetches a build for Windows or Linux, verifies the published SHA-256 and installs it for this app only. On macOS use `brew install ffmpeg`. A copy next to the app, on PATH or set under *Output* also works. Without ffmpeg those presets are shown as *[needs ffmpeg]*.
+* **Windows** N/KN editions need the *Media Feature Pack*.
+* **macOS** asks for the Screen & System Audio Recording, Microphone and Camera permissions the first time. Restart the app after allowing screen recording.
+* **Wayland** doesn't let apps choose a screen or window themselves:
+  * the desktop shows its own dialog each time a recording starts, and regions aren't available;
+  * pointer positions come from the desktop's portal (GNOME and KDE provide them, wlroots desktops may not);
+  * clicks and wheel are only recorded if your user may read `/dev/input` (`sudo usermod -aG input $USER`, then log in again). That lets every program you run read your keyboard too, so decide whether you want it.
+
+### Building
+
+.NET 10 SDK. `publish.ps1` on Windows, `./publish.sh` on macOS and Linux; both write to `artifacts/`. Everything also compiles on any of the three systems. On macOS set `CODESIGN_IDENTITY` to a signing certificate, or macOS asks for the permissions again after every build.
 
 ## Using it
 
-1. Run `ScreenRecorder.exe`.
-2. **Screen video**: pick *Full screen* (monitor), *Window* (browsers are listed first) or *Region* (**Select…** to drag a rectangle, or type X/Y/W/H in physical pixels). Then choose the frame rate and encoder.
-3. **Cameras**: tick one or more. Select a camera to pick its mode (size, fps and pixel format as reported by the driver through Media Foundation; *Auto* picks the best one for the output size/fps), its output size, fps and encoder. MJPEG/YUY2/NV12 modes are decoded and converted by Media Foundation; if the delivered size differs from the output size the image is scaled to fit (letterboxed).
+1. Run ScreenRecorder. It opens on an overview of the current setup, which links to each settings page and lists anything that would stop a recording.
+2. **Screen video**: pick *Full screen* (monitor), *Window* (browsers are listed first) or *Region* (**Select…** to drag a rectangle, or type X/Y/W/H in physical pixels; in points on macOS). Then choose the frame rate and encoder.
+3. **Cameras**: tick one or more. Select a camera to pick its mode (size, fps and pixel format as reported by the driver; *Auto* picks the best one for the output size/fps), its output size, fps and encoder. If the delivered size differs from the output size the image is scaled to fit (letterboxed).
 4. **Audio**: tick any output devices (system audio) and any microphones. Each becomes its own WAV.
 5. **Mouse track**: choose a sample rate (default 120 Hz). Optionally log every raw move.
 6. **Timecode**: *Time of day* (default), *Zero* or a *Custom* start such as `01:00:00:00`.
 7. **Cursor**: choose *Not in video – separate track only* (default) or *In the video (burned in)*. Either way the mouse is also recorded separately in `mouse.csv`. Keep it out of the video if you want to restyle, smooth or zoom on the cursor in the edit.
-8. Press **Start** or **Ctrl+Alt+R** from anywhere. Press again to stop. Each take goes into its own folder under the output folder.
+8. Press **Start** or **Ctrl+Alt+R** (Control+Option+R on macOS) from anywhere. Press again to stop. Each take goes into its own folder under the output folder.
 
-By default the recorder window hides itself from captures.
+By default the recorder window hides itself from captures on Windows and macOS. Linux can't do that, so minimise it or record a window.
 
 ## Layout preview
 
@@ -45,19 +65,20 @@ By default the recorder window hides itself from captures.
 * It uses what is ticked in the main window: the first ticked camera (with several, pick one in the viewer) and all ticked microphones. Press the button again after changing something. Missing sources are drawn as placeholders.
 * The voice meter covers -50 to 0 dBFS: green for normal speech, amber above -12 dBFS, red above -2 dBFS.
 * It's only a preview. Recordings are still separate, full-size tracks. Starting a recording closes the viewer, because cameras can usually be opened only once.
-* The viewer is always hidden from screen capture, so it never films itself.
+* On Windows and macOS the viewer is hidden from screen capture. On Linux that isn't possible: when previewing a whole monitor, put the viewer on another one.
+* On Wayland the desktop asks what to share when the preview opens, and again when you record.
 
 ## How sync works
 
-Everything is locked to one master clock (QueryPerformanceCounter):
+Everything is locked to one master clock (QueryPerformanceCounter on Windows, `mach_absolute_time` on macOS, `CLOCK_MONOTONIC` on Linux):
 
 * **Session origin T0.** After all sources are armed (devices open, cameras streaming), T0 is set slightly in the future. In *Time of day* mode it's snapped to a whole wall-clock second.
 * **Video.** A constant-frame-rate pacer per track emits frame *N* at exactly `T0 + N/fps`, using the newest captured image. Static screens, 144 Hz monitors, webcams that drop frames and encoder stalls can't shift the timeline. Repeated and late frames are counted in `session.json`.
-* **Audio.** Each WASAPI packet carries a QPC timestamp of its first sample. An aligner keeps sample *N* at `T0 + N/samplerate`:
+* **Audio.** Each packet carries the master-clock time of its first sample. An aligner keeps sample *N* at `T0 + N/samplerate`:
   * it pads or trims the start;
-  * it fills gaps (loopback is silent when nothing plays; a silent keep-alive stream also prevents that);
+  * it fills gaps (system audio may deliver nothing while nothing plays);
   * it absorbs device-clock drift by inserting or dropping single samples.
-* **Mouse.** Hook events and samples carry QPC timestamps, written as seconds since T0, plus the screen video's frame number and timecode.
+* **Mouse.** Events and samples carry master-clock timestamps, written as seconds since T0, plus the screen video's frame number and timecode.
 * **Stop.** One stop instant is shared by all tracks, so **every track starts at T0 and ends at the same moment**. Lining them up at the same start in an editor is enough. Timecode works too.
 
 ### Timecode in the files
@@ -74,7 +95,7 @@ time_s,frame,timecode,event,button,wheel_delta,screen_x,screen_y,video_x,video_y
 ```
 
 * `event` is one of `sample | move | down | up | wheel | hwheel`.
-* `screen_*` are virtual-desktop physical pixels.
+* `screen_*` are desktop coordinates: physical pixels, or points on macOS.
 * `video_*` are pixel coordinates inside the screen video. For window capture they follow the window as it moves.
 * `norm_*` are 0–1 coordinates.
 * `buttons_down` lists the held buttons, e.g. `left|right`.
@@ -116,13 +137,13 @@ By default the cursor size follows the captured monitor's display scaling, so it
 
 Quality is lost in only one place, the encoder:
 
-* **Capture is lossless.** Frames come from the GPU as 8-bit BGRA at the monitor's native physical resolution. The app is per-monitor DPI aware, so nothing is scaled or resampled. Regions are cropped, never resized.
+* **Capture is lossless.** Frames come from the GPU as 8-bit BGRA at the monitor's native physical resolution. Nothing is scaled or resampled. Regions are cropped, never resized.
 * **Pacing doesn't touch pixels.** Each output frame is a byte-exact copy of the newest captured frame.
 * **The encoder preset decides the rest:**
 
 | Preset | Colour | Use when |
 |---|---|---|
-| H.264 built-in (default) | 4:2:0 8-bit | General use, no ffmpeg needed. GPU encoder when available. Fine coloured text and 1-px coloured lines get slightly soft (colour is stored at quarter resolution). |
+| H.264 built-in (default on Windows and macOS) | 4:2:0 8-bit | General use, no ffmpeg needed. GPU encoder when available. Fine coloured text and 1-px coloured lines get slightly soft (colour is stored at quarter resolution). |
 | PNG lossless built-in | RGB 8-bit lossless | Bit-exact without ffmpeg. Large files and CPU heavy at 4K/60. |
 | H.264 x264 CRF 16 (ffmpeg) | 4:2:0 8-bit | Like the built-in H.264, best quality per bit. |
 | ProRes 422 HQ | 4:2:2 10-bit | Smooth editing, very high quality. |
@@ -142,6 +163,10 @@ The `resolve/` folder holds a Resolve plugin: a Fusion Fuse, an Edit-page genera
 ## Importing into an editor
 
 * **DaVinci Resolve**: *File → Import → Timeline…* → `timeline.otio`. Or select the clips and use *Auto Sync Audio → Based on Timecode*.
+  * **Webcam as a circle.** By default the imported timeline already shows each camera as a circle in the bottom-right corner, over the screen (more cameras line up to its left). Change it under *Output → Cameras in the timeline*. `camera-N_*.mov` itself stays full size and uncropped.
+  * The circle is a track matte: `camera-N_circle-matte.png` (*Composite Mode: Alpha*) directly below the camera (*Foreground*). Keep those two tracks next to each other, and cut them together. To move or resize the circle, select both clips and change Zoom/Position in the Inspector.
+  * The corner is worked out for a 16:9 timeline. For another shape set `cameraOverlay.timelineWidth`/`timelineHeight` in the settings file before recording.
+  * Other editors ignore the placement: the matte would show as a white circle, so pick *Full frame* for them.
 * **Premiere Pro**: select all files → *Merge Clips* or *Synchronize* → *Timecode*.
 * **Anything else**: drop all files at the same start position. They are equal length and start at the same instant.
 
@@ -149,16 +174,17 @@ The `resolve/` folder holds a Resolve plugin: a Fusion Fuse, an Edit-page genera
 
 | Preset | Needs | Notes |
 |---|---|---|
-| **H.264 – built-in** (default) | – | Windows Media Foundation encoder: the GPU's (NVIDIA/Intel/AMD) when available, otherwise Microsoft's software encoder. High profile, quality-based VBR (or high-bitrate VBR), 1 s GOP, no B-frames. |
-| H.264 – built-in software | – | Always Microsoft's software encoder (if a GPU encoder misbehaves). |
-| HEVC – built-in | GPU HEVC encoder | Smaller files at the same quality. Fails at Start if the PC has no HEVC encoder. |
+| **H.264 – built-in** (default on Windows) | Windows | Media Foundation encoder: the GPU's (NVIDIA/Intel/AMD) when available, otherwise Microsoft's software encoder. High profile, quality-based VBR (or high-bitrate VBR), 1 s GOP, no B-frames. |
+| H.264 – built-in software | Windows | Always Microsoft's software encoder (if a GPU encoder misbehaves). |
+| HEVC – built-in | Windows, GPU HEVC encoder | Smaller files at the same quality. Fails at Start if the PC has no HEVC encoder. |
+| H.264 / HEVC – built-in | macOS | VideoToolbox, in hardware where the Mac has it. H.264 is the default on macOS. |
 | PNG lossless RGB – built-in | – | PNG-in-MOV, bit-exact. Large, CPU heavy. |
-| H.264 x264 | ffmpeg | CRF 16, 1 s GOP, no B-frames. |
+| H.264 x264 (default on Linux) | ffmpeg | CRF 16, 1 s GOP, no B-frames. |
 | H.264 / HEVC NVENC, H.264 QSV, H.264 AMF | ffmpeg | GPU encoders via ffmpeg. |
 | ProRes 422 HQ / ProRes 4444 | ffmpeg | All-intra. Smoothest scrubbing; large files. 4444 is best for text/UI. |
 | FFV1 (MKV) | ffmpeg | Lossless RGB. |
 
-Built-in presets write `.mov` files with the app's own QuickTime muxer: `avc1`/`hvc1` (or `png `) video plus a `tmcd` timecode track, sample times exactly N/fps from the session clock, `mdat` written progressively and 64-bit offsets (`co64`) past 4 GB. YUV presets are encoded and tagged as BT.709 limited range (`colr nclc 1-1-1`), so colours match the screen. Extra ffmpeg output arguments can be added per take (ffmpeg presets only). Saved settings that use an ffmpeg preset are switched to *H.264 – built-in* when ffmpeg isn't installed. `tools/movdump.py` prints and checks the box structure of any MOV (no dependencies).
+Built-in presets write `.mov` files with the app's own QuickTime muxer: `avc1`/`hvc1` (or `png `) video plus a `tmcd` timecode track, sample times exactly N/fps from the session clock, `mdat` written progressively and 64-bit offsets (`co64`) past 4 GB. YUV presets are encoded and tagged as BT.709 limited range (`colr nclc 1-1-1`), so colours match the screen. Extra ffmpeg output arguments can be added per take (ffmpeg presets only). Saved settings that use an ffmpeg preset are switched to the system's built-in default when ffmpeg isn't installed. `tools/movdump.py` prints and checks the box structure of any MOV (no dependencies).
 
 ## Project layout
 
@@ -167,18 +193,40 @@ src/ScreenRecorder.Core   platform-neutral: frame rates, timecode (DF/NDF), audi
                           BWF/RF64 writer, mouse CSV, MOV muxer (H.264/HEVC/PNG + tmcd),
                           avcC/hvcC, BGRA→NV12, PNG encoder, ffmpeg args, manifest, OTIO,
                           layout presets, compositor and live preview engine
-src/ScreenRecorder.Overlay  cross-platform `cursor-overlay` CLI (renders cursor-overlay.mov)
-src/ScreenRecorder.App    Windows: WinForms UI, Windows.Graphics.Capture (D3D11), WASAPI (NAudio),
-                          Media Foundation encoders and cameras, optional ffmpeg encoder processes,
-                          low-level mouse hook, session orchestration
-tests/                    xUnit tests for Core. The ffmpeg integration tests run when
+src/ScreenRecorder.Recording  the recording engine (session, pacing, audio and mouse tracks, ffmpeg)
+                          and IPlatformBackend, the interface each OS implements
+src/ScreenRecorder.Platform.Windows   Windows.Graphics.Capture, WASAPI, Media Foundation, mouse hook
+src/ScreenRecorder.Platform.MacOS     ScreenCaptureKit, CoreAudio, AVFoundation, VideoToolbox
+src/ScreenRecorder.Platform.Linux     X11, Wayland portal + PipeWire, PulseAudio, V4L2
+src/ScreenRecorder.UI     the Avalonia interface; knows only IPlatformBackend
+src/ScreenRecorder.App    the executable: picks the backend and starts the UI
+src/ScreenRecorder.Overlay  `cursor-overlay` CLI (renders cursor-overlay.mov)
+tools/ScreenRecorder.Smoke  `sr-smoke`: lists devices, tests encoders and records without the UI
+tests/                    xUnit tests. The ffmpeg integration tests run when
                           SCREENRECORDER_FFMPEG points to ffmpeg (ffprobe alongside).
 ```
+
+`ScreenRecorder.App` is built for two targets: `net10.0-windows…` (Windows backend) and `net10.0` (macOS and Linux backends). To try a backend without the UI:
+
+```
+dotnet run --project tools/ScreenRecorder.Smoke -f net10.0 -- list
+dotnet run --project tools/ScreenRecorder.Smoke -f net10.0 -- record --system-audio --seconds 5 --out /tmp/takes
+```
+
+On Linux, `SCREENRECORDER_BACKEND=x11` or `wayland` overrides the detection.
+
+## Versions and releases
+
+The version is set once, in `Directory.Build.props`. It appears in the title bar, the log, `session.json` (`applicationVersion`, with the commit it was built from), `cursor-overlay --version` and the zip names. To release:
+
+1. Change `<Version>` and add a section to `CHANGELOG.md`. Bump the last number for fixes and the middle one for features.
+2. Merge to `main`, then tag it: `git tag v0.2.0 && git push origin v0.2.0`.
+3. Run `python tools/package.py` to build the zips into `artifacts/release`.
 
 ## Limitations and next steps
 
 * Region capture is limited to one monitor. A region that spans monitors is clipped to the monitor it overlaps most.
 * Window capture uses the window's size at start. If the window grows the video is clipped; if it shrinks the rest is black.
 * The built-in encoders feed system-memory NV12 frames (converted on the CPU) to the encoder; a D3D11 GPU path would lower CPU load at 4K.
-* Cameras are read through Media Foundation only (the old ffmpeg/DirectShow path was removed). Settings saved by older versions are matched to devices by name.
+* Settings saved by older versions are matched to devices by name.
 * Ideas: per-application audio capture (process loopback), keyboard track, FCP7 XML export, command-line mode.

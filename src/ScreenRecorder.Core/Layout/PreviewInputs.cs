@@ -1,13 +1,17 @@
 namespace ScreenRecorder.Core.Layout;
 
-/// <summary>A live picture for the preview. Width and height are fixed.</summary>
+/// <summary>A live picture for the preview.</summary>
 public interface IPreviewPicture : IDisposable
 {
     string Name { get; }
+    /// <summary>Frame size; known and fixed once <see cref="Start"/> has returned.</summary>
     int Width { get; }
     int Height { get; }
-    /// <summary>Opens the device; may block. Called once, on a thread-pool thread.</summary>
-    void Start();
+    /// <summary>
+    /// Opens the device. Called once, on a thread-pool thread. It may block, even on a system dialog, but must return
+    /// or throw soon after <paramref name="ct"/> is cancelled: nothing else can use the devices until it has.
+    /// </summary>
+    void Start(CancellationToken ct);
     /// <summary>Copies the newest frame as tightly packed BGRA; false while there is none.</summary>
     bool TryCopyLatest(Span<byte> destination);
     string? Error { get; }

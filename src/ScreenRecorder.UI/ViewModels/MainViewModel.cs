@@ -1,0 +1,439 @@
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using ScreenRecorder.Core.Overlay;
+using ScreenRecorder.Core.Session;
+using ScreenRecorder.Recording;
+using ScreenRecorder.UI.Backend;
+
+namespace ScreenRecorder.UI.ViewModels;
+
+public enum RecorderState { Idle, Starting, Recording, Finishing }
+
+public sealed partial class MainViewModel : ObservableObject
+{
+    private readonly IPlatformBackend _backend;
+    private readonly IShell _shell;
+    private readonly string _settingsPath;
+    private readonly RecordingSettings _settings;
+    private readonly SemaphoreSlim _dialogGate = new(1, 1);
+    private IRecordingSession? _session;
+    private CancellationTokenSource? _startCts;
+    private Task _ready = Task.CompletedTask;
+    private readonly Action<Action> _post;
+    private bool _overviewQueued;
+    private bool _closing;
+
+    public OverviewViewModel Overview { get; }
+    public ScreenViewModel Screen { get; }
+    public CamerasViewModel Cameras { get; }
+    public AudioViewModel Audio { get; }
+    public MouseViewModel Mouse { get; }
+    public TimecodeViewModel Timecode { get; }
+    public OutputViewModel Output { get; }
+    public ActivityViewModel Activity { get; }
+    public FfmpegViewModel Ffmpeg { get; }
+    public EncoderCatalog Catalog { get; }
+    public IReadOnlyList<PageViewModel> Pages { get; }
+
+    [ObservableProperty] public partial PageViewModel Page { get; set; }
+    [ObservableProperty] public partial DialogViewModel? Dialog { get; set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsIdle), nameof(IsRecording), nameof(IsBusy), nameof(RecordButtonText))]
+    [NotifyCanExecuteChangedFor(nameof(StartStopCommand), nameof(RenderOverlayCommand))]
+    public partial RecorderState State { get; set; }
+
+    [ObservableProperty] public partial string StatusText { get; set; } = "Ready";
+    [ObservableProperty] public partial string Clock { get; set; } = "00:00:00";
+    [ObservableProperty] public partial string TimecodeText { get; set; } = "";
+    [ObservableProperty] public partial string LiveHeading { get; set; } = "";
+    [ObservableProperty] public partial IReadOnlyList<TrackStatus> Tracks { get; set; } = [];
+    [ObservableProperty] public partial bool HasHotkey { get; set; }
+    [ObservableProperty] public partial string? LastFolder { get; set; }
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(RenderOverlayCommand))]
+    public partial bool IsRenderingOverlay { get; set; }
+
+    public bool IsIdle => State == RecorderState.Idle;
+    public bool IsRecording => State == RecorderState.Recording;
+    public bool IsBusy => State is RecorderState.Starting or RecorderState.Finishing;
+    public string RecordButtonText => State switch
+    {
+        RecorderState.Starting => "Cancel",
+        RecorderState.Recording => "Stop recording",
+        RecorderState.Finishing => "Finishing…",
+        _ => "Start recording",
+    };
+
+    public MainViewModel(IPlatformBackend backend, IShell shell, string settingsPath, string logFile, Action<Action> post)
+    {
+        (_backend, _shell, _settingsPath) = (backend, shell, settingsPath);
+        _settings = RecordingSettings.LoadOrDefault(settingsPath);
+        Activity = new ActivityViewModel(logFile, post);
+        Catalog = new EncoderCatalog(backend.EncoderPresets);
+        Ffmpeg = new FfmpegViewModel(backend, shell, Catalog, Log);
+        Screen = new ScreenViewModel(backend, shell, Catalog, Log);
+        Cameras = new CamerasViewModel(backend, Catalog, Log);
+        Audio = new AudioViewModel(backend, Log);
+        Mouse = new MouseViewModel(Catalog);
+        Timecode = new TimecodeViewModel();
+        Output = new OutputViewModel(backend, shell, Ffmpeg);
+        IReadOnlyList<PageViewModel> setup = [Screen, Cameras, Audio, Mouse, Timecode, Output];
+        Overview = new OverviewViewModel(setup, p => Page = p);
+        Pages = [Overview, .. setup, Activity];
+        Page = Overview;
+        _post = post;
+        foreach (var p in setup) p.PropertyChanged += (_, _) => QueueOverview();
+        Ffmpeg.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(FfmpegViewModel.IsInstalled)) QueueOverview(); };
+    }
+
+    private void Log(string message) => Activity.Log(message);
+
+    /// <summary>Fills the pages. Called once the window exists, since listing windows needs its handle.</summary>
+    public Task InitializeAsync() => _ready = InitializeCoreAsync();
+
+    private async Task InitializeCoreAsync()
+    {
+        foreach (var p in Pages)
+        {
+            try { p.Load(_settings); }
+            catch (Exception ex) { Log($"{p.Title} could not be set up: {ex}"); }
+        }
+        Log($"ScreenRecorder {Core.AppVersion.Display} started on {_backend.Name} (log file: {Activity.LogFile}).");
+        foreach (var note in _backend.Capabilities.Notes) Log(note);
+        await Task.WhenAll(SetUpEncodersAsync(), Screen.RefreshAsync(), Audio.RefreshAsync(), Cameras.RefreshAsync());
+        _devicesListed = true;
+        QueueOverview();
+    }
+
+    // Once per batch of changes, and not before the devices are known: until then everything looks missing.
+    private bool _devicesListed;
+    private void QueueOverview()
+    {
+        if (!_devicesListed || _overviewQueued) return;
+        _overviewQueued = true;
+        _post(() =>
+        {
+            _overviewQueued = false;
+            if (IsIdle) UpdateOverview();
+        });
+    }
+
+    private void UpdateOverview()
+    {
+        var s = new RecordingSettings();
+        foreach (var p in Pages) p.Save(s);
+        Overview.Problems = FindProblems(s, out _);
+        Overview.TrackCount = (s.Screen.Enabled ? 1 : 0) + s.Cameras.Count + s.Audio.Devices.Count + (s.Screen.Enabled && s.Mouse.Enabled ? 1 : 0);
+    }
+
+    private List<string> FindProblems(RecordingSettings s, out ScreenTarget? target)
+    {
+        var problems = s.Validate(ffmpegAvailable: Ffmpeg.IsInstalled);
+        target = null;
+        try { target = Screen.BuildTarget(); }
+        catch (InvalidOperationException ex) { problems.Add(ex.Message); }
+        if (string.IsNullOrWhiteSpace(s.OutputFolder)) problems.Add("Choose an output folder.");
+        return problems;
+    }
+
+    private async Task SetUpEncodersAsync()
+    {
+        await Ffmpeg.DetectAsync();
+        if (!Ffmpeg.IsInstalled) MoveOffFfmpegPresets();
+    }
+
+    /// <summary>
+    /// ffmpeg is optional. If the saved settings use ffmpeg encoders and it isn't installed, switch to a built-in
+    /// one instead of failing at Start.
+    /// </summary>
+    private void MoveOffFfmpegPresets()
+    {
+        if (Mouse.OverlayCodec?.RequiresFfmpeg == true)
+        {
+            Log("ffmpeg isn't installed, so the cursor overlay will be written as PNG-in-MOV (built in).");
+            Mouse.OverlayCodec = Catalog.Overlay(OverlayCodec.PngBuiltin);
+        }
+        var fallback = Catalog.BuiltInEncoder;
+        if (Screen.Encoder?.RequiresFfmpeg == true)
+        {
+            Log($"ffmpeg isn't installed, so the screen encoder was switched to '{fallback.Name}'.");
+            Screen.Encoder = fallback;
+        }
+        foreach (var cam in Cameras.Cameras.Where(c => c.Encoder?.RequiresFfmpeg == true)) cam.Encoder = fallback;
+        foreach (var cam in _settings.Cameras.Where(c => Catalog.Encoder(c.EncoderPreset).RequiresFfmpeg))
+        {
+            Log($"ffmpeg isn't installed, so camera '{cam.DeviceName}' now uses '{fallback.Name}'.");
+            cam.EncoderPreset = fallback.Preset.Id;
+        }
+    }
+
+    private void CollectSettings()
+    {
+        foreach (var p in Pages) p.Save(_settings);
+    }
+
+    // ───────────────────────── dialogs ─────────────────────────
+
+    private async Task<bool> ShowAsync(DialogViewModel dialog)
+    {
+        await _dialogGate.WaitAsync();
+        try
+        {
+            Dialog = dialog;
+            _shell.Activate();
+            return await dialog.Result;
+        }
+        finally
+        {
+            Dialog = null;
+            _dialogGate.Release();
+        }
+    }
+
+    public void ReportUnexpected(Exception ex)
+    {
+        Log("UNHANDLED " + ex);
+        _ = ShowAsync(new DialogViewModel("Something went wrong", $"{ex.Message}\n\nDetails are in the log file:\n{Activity.LogFile}"));
+    }
+
+    // ───────────────────────── recording ─────────────────────────
+
+    /// <summary>The global hotkey: same as the button, and like it ignored while a dialog is open.</summary>
+    public void OnHotkey()
+    {
+        if (Dialog is null && State != RecorderState.Starting && StartStopCommand.CanExecute(null)) StartStopCommand.Execute(null);
+    }
+
+    private bool CanStartStop => State != RecorderState.Finishing;
+
+    // Concurrent, since pressing it while a start is still waiting (say, for a system picker) cancels that start.
+    [RelayCommand(CanExecute = nameof(CanStartStop), AllowConcurrentExecutions = true)]
+    private Task StartStopAsync()
+    {
+        switch (State)
+        {
+            case RecorderState.Idle: return StartAsync();
+            case RecorderState.Recording: return StopAsync();
+            default:
+                _startCts?.Cancel();
+                LiveHeading = "Cancelling…";
+                return Task.CompletedTask;
+        }
+    }
+
+    private async Task StartAsync()
+    {
+        State = RecorderState.Starting;
+        Clock = "00:00:00";
+        TimecodeText = "";
+        Tracks = [];
+        LiveHeading = "Getting ready…";
+        using var cts = _startCts = new CancellationTokenSource();
+        try
+        {
+            await _ready.WaitAsync(cts.Token); // the hotkey can be pressed while devices are still being listed
+            await Ffmpeg.DetectIfChangedAsync();
+            CollectSettings();
+            var errors = FindProblems(_settings, out var target);
+            if (errors.Count > 0)
+            {
+                State = RecorderState.Idle;
+                await ShowAsync(new DialogViewModel("Can't start recording yet", string.Join("\n", errors)));
+                return;
+            }
+            SaveSettings();
+            var missing = await Task.Run(() => _backend.CheckPermissions(_settings), cts.Token);
+            if (missing.Count > 0)
+            {
+                foreach (var m in missing) Log(m);
+                if (!await ShowAsync(new DialogViewModel("Permission needed", string.Join("\n\n", missing), "Record anyway", "Cancel")))
+                {
+                    State = RecorderState.Idle;
+                    return;
+                }
+            }
+
+            _session = _backend.CreateSession(_settings, target, Ffmpeg.Path, Log);
+            Log($"Starting session in {_session.Folder}");
+            await _session.StartAsync(cts.Token);
+            cts.Token.ThrowIfCancellationRequested();
+            State = RecorderState.Recording;
+            UpdateLive();
+            Log("Recording.");
+        }
+        catch (Exception ex)
+        {
+            _session?.Dispose();
+            _session = null;
+            State = RecorderState.Idle;
+            if (cts.IsCancellationRequested)
+            {
+                StatusText = "Recording cancelled";
+                Log("Start cancelled.");
+                return;
+            }
+            StatusText = "Recording did not start";
+            Log("Start failed: " + ex);
+            await ShowAsync(new DialogViewModel("Recording failed to start", ex.Message));
+        }
+        finally
+        {
+            _startCts = null;
+        }
+    }
+
+    private async Task StopAsync()
+    {
+        if (_session is not { } session || State != RecorderState.Recording) return;
+        State = RecorderState.Finishing;
+        LiveHeading = "Stopping…";
+        try
+        {
+            var manifest = await session.StopAsync(new Progress<string>(m => { if (State == RecorderState.Finishing) LiveHeading = m; }));
+            Log($"Saved {manifest.Tracks.Count} tracks, {manifest.DurationSeconds:0.00} s, start TC {manifest.Timecode.MasterStart} → {session.Folder}");
+            foreach (var t in manifest.Tracks)
+                Log($"   {t.Kind,-5} {t.File}  {(t.Frames is { } f ? $"{f} frames" : t.SampleFrames is { } sf ? $"{sf} samples" : t.Rows is { } r ? $"{r} rows" : "")}  TC {t.StartTimecode}{(t.Error is null ? "" : "  ERROR: " + t.Error)}");
+            foreach (var w in manifest.Warnings) Log("   ⚠ " + w);
+            var problems = manifest.Warnings.Count + manifest.Tracks.Count(t => t.Error is not null);
+            LastFolder = session.Folder;
+            StatusText = $"Saved {Path.GetFileName(session.Folder)}" + (problems > 0 ? $" with {problems} warning{(problems == 1 ? "" : "s")} (see Activity)" : "");
+
+            if (_settings.Mouse.RenderOverlay && manifest.Tracks.Any(t => t.Kind == "mouse") && manifest.Tracks.Any(t => t.Role == "screen" && t.Error is null))
+            {
+                if (_settings.Screen.CaptureCursor)
+                    Log("Cursor is burned into the video, so the cursor video wasn't rendered (it would show a second cursor). Use 'Render for an older recording' on the Mouse page if you want it anyway.");
+                else
+                {
+                    LiveHeading = "Rendering cursor video…";
+                    await RenderAsync(session.Folder);
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Log("Stop failed: " + ex);
+            StatusText = "The recording may be incomplete (see Activity)";
+            session.Dispose();
+            _session = null;
+            State = RecorderState.Idle;
+            await ShowAsync(new DialogViewModel("Error while stopping", ex.Message));
+        }
+        finally
+        {
+            if (_session is not null)
+            {
+                session.Dispose();
+                _session = null;
+                State = RecorderState.Idle;
+            }
+        }
+    }
+
+    private bool CanRenderOverlay => IsIdle && !IsRenderingOverlay;
+
+    [RelayCommand(CanExecute = nameof(CanRenderOverlay))]
+    private async Task RenderOverlayAsync()
+    {
+        if (await _shell.PickFolderAsync("Choose a recording (the folder with session.json)", Output.Folder) is not { } folder) return;
+        CollectSettings();
+        await RenderAsync(folder);
+    }
+
+    private async Task RenderAsync(string folder)
+    {
+        var before = StatusText;
+        IsRenderingOverlay = true;
+        try
+        {
+            var options = new CursorOverlayOptions { Scale = _settings.Mouse.OverlayScale, ShowClicks = _settings.Mouse.OverlayClicks };
+            var progress = new Progress<double>(p =>
+            {
+                if (!IsRenderingOverlay) return;
+                var text = $"Rendering cursor video… {p:P0}";
+                if (State == RecorderState.Finishing) LiveHeading = text; else if (IsIdle) StatusText = text;
+            });
+            var codec = CursorOverlayExporter.EffectiveCodec(_settings.Mouse.OverlayCodec, Ffmpeg.IsInstalled);
+            if (codec != _settings.Mouse.OverlayCodec) Log("ffmpeg isn't installed: writing the cursor video as PNG-in-MOV (built in).");
+            var ffmpeg = Ffmpeg.Path;
+            var file = await Task.Run(() => CursorOverlayExporter.ExportSessionAsync(folder, ffmpeg, options, codec, progress));
+            Log($"Cursor video written: {file} (place it on the track above screen.mov)");
+            LastFolder = folder;
+            StatusText = State == RecorderState.Finishing ? before : $"Saved {Path.GetFileName(file)}";
+        }
+        catch (Exception ex)
+        {
+            Log("Cursor video failed: " + ex.Message);
+            StatusText = State == RecorderState.Finishing ? before + "; the cursor video failed (see Activity)" : "Cursor video failed: " + ex.Message;
+        }
+        finally { IsRenderingOverlay = false; }
+    }
+
+    /// <summary>Polled by the window while a session is running.</summary>
+    public void UpdateLive()
+    {
+        if (_session is null || State is not (RecorderState.Starting or RecorderState.Recording)) return;
+        var s = _session.Status();
+        Tracks = s.Tracks;
+        LiveHeading = s.Phase switch
+        {
+            _ when _startCts?.IsCancellationRequested == true => LiveHeading,
+            RecordingPhase.Countdown => $"Starting in {s.Countdown:0.0} s…",
+            RecordingPhase.Recording => "Recording",
+            _ => "Getting ready…",
+        };
+        if (s.Phase != RecordingPhase.Recording) return;
+        Clock = s.Elapsed.TotalHours >= 100 ? s.Elapsed.ToString(@"d\.hh\:mm\:ss") : $"{(int)s.Elapsed.TotalHours:00}:{s.Elapsed:mm\\:ss}";
+        TimecodeText = s.Timecode ?? "";
+    }
+
+    [RelayCommand]
+    private void OpenLastFolder()
+    {
+        if (LastFolder is not null) _backend.OpenFolder(LastFolder);
+    }
+
+    // ───────────────────────── closing ─────────────────────────
+
+    private void SaveSettings()
+    {
+        try { _settings.Save(_settingsPath); }
+        catch (Exception ex) { Log("Could not save settings: " + ex.Message); }
+    }
+
+    /// <summary>
+    /// True if the window may close now. Otherwise the recording is being dealt with, and the window is closed
+    /// afterwards if the user agrees.
+    /// </summary>
+    public bool TryClose()
+    {
+        if (State == RecorderState.Idle)
+        {
+            Ffmpeg.CancelDownload();
+            CollectSettings();
+            SaveSettings();
+            return true;
+        }
+        if (!_closing) _ = CloseAfterSessionAsync();
+        return false;
+    }
+
+    private async Task CloseAfterSessionAsync()
+    {
+        _closing = true;
+        try
+        {
+            if (State == RecorderState.Recording)
+            {
+                if (!await ShowAsync(new DialogViewModel("Stop recording and close?", "A recording is in progress. It will be stopped and saved before ScreenRecorder closes.", "Stop and close", "Keep recording")))
+                    return;
+                await StopAsync();
+            }
+            else _startCts?.Cancel();
+            while (State != RecorderState.Idle) await Task.Delay(50);
+        }
+        finally { _closing = false; }
+        _shell.Close();
+    }
+}

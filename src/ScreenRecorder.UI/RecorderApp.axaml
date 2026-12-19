@@ -1,0 +1,79 @@
+<Application xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="ScreenRecorder.UI.RecorderApp" Name="ScreenRecorder" RequestedThemeVariant="Default">
+  <Application.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.ThemeDictionaries>
+        <ResourceDictionary x:Key="Light">
+          <SolidColorBrush x:Key="WindowBrush" Color="#F3F4F6" />
+          <SolidColorBrush x:Key="SurfaceBrush" Color="#FFFFFF" />
+          <SolidColorBrush x:Key="LineBrush" Color="#DFE2E7" />
+          <SolidColorBrush x:Key="TextBrush" Color="#1B1F27" />
+          <SolidColorBrush x:Key="MutedBrush" Color="#5B6472" />
+          <SolidColorBrush x:Key="HoverBrush" Color="#E9EBEF" />
+          <SolidColorBrush x:Key="SelectedBrush" Color="#DDE1E7" />
+          <SolidColorBrush x:Key="RecordBrush" Color="#CF2F2F" />
+          <SolidColorBrush x:Key="RecordHoverBrush" Color="#B52525" />
+          <SolidColorBrush x:Key="DangerTextBrush" Color="#B52525" />
+          <SolidColorBrush x:Key="ScrimBrush" Color="#661B1F27" />
+          <!-- Fluent theme overrides -->
+          <SolidColorBrush x:Key="TextControlBorderBrush" Color="#858D9B" />
+          <SolidColorBrush x:Key="ComboBoxBorderBrush" Color="#858D9B" />
+          <SolidColorBrush x:Key="ComboBoxBackground" Color="#FFFFFF" />
+          <SolidColorBrush x:Key="TextControlBackground" Color="#FFFFFF" />
+          <SolidColorBrush x:Key="RepeatButtonBorderBrush" Color="#858D9B" />
+          <SolidColorBrush x:Key="ButtonBackground" Color="#E6E9EE" />
+          <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="#DADEE5" />
+          <SolidColorBrush x:Key="ButtonBackgroundPressed" Color="#CED3DC" />
+          <SolidColorBrush x:Key="ToggleSwitchStrokeOff" Color="#858D9B" />
+          <SolidColorBrush x:Key="CheckBoxCheckBackgroundStrokeUnchecked" Color="#858D9B" />
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="Dark">
+          <SolidColorBrush x:Key="WindowBrush" Color="#16181D" />
+          <SolidColorBrush x:Key="SurfaceBrush" Color="#1F2228" />
+          <SolidColorBrush x:Key="LineBrush" Color="#31353E" />
+          <SolidColorBrush x:Key="TextBrush" Color="#ECEEF2" />
+          <SolidColorBrush x:Key="MutedBrush" Color="#A0A8B6" />
+          <SolidColorBrush x:Key="HoverBrush" Color="#22262D" />
+          <SolidColorBrush x:Key="SelectedBrush" Color="#2C313A" />
+          <SolidColorBrush x:Key="RecordBrush" Color="#D13636" />
+          <SolidColorBrush x:Key="RecordHoverBrush" Color="#BD2B2B" />
+          <SolidColorBrush x:Key="DangerTextBrush" Color="#FF8A84" />
+          <SolidColorBrush x:Key="ScrimBrush" Color="#A6000000" />
+          <SolidColorBrush x:Key="TextControlBorderBrush" Color="#6C7482" />
+          <SolidColorBrush x:Key="ComboBoxBorderBrush" Color="#6C7482" />
+          <SolidColorBrush x:Key="ComboBoxBackground" Color="#191C21" />
+          <SolidColorBrush x:Key="TextControlBackground" Color="#191C21" />
+          <SolidColorBrush x:Key="RepeatButtonBorderBrush" Color="#6C7482" />
+          <SolidColorBrush x:Key="ButtonBackground" Color="#2C313A" />
+          <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="#363C47" />
+          <SolidColorBrush x:Key="ButtonBackgroundPressed" Color="#404754" />
+          <SolidColorBrush x:Key="ToggleSwitchStrokeOff" Color="#6C7482" />
+          <SolidColorBrush x:Key="CheckBoxCheckBackgroundStrokeUnchecked" Color="#6C7482" />
+        </ResourceDictionary>
+      </ResourceDictionary.ThemeDictionaries>
+
+      <CornerRadius x:Key="ControlCornerRadius">6</CornerRadius>
+      <CornerRadius x:Key="OverlayCornerRadius">8</CornerRadius>
+      <FontFamily x:Key="MonoFont">Cascadia Mono, Consolas, Menlo, DejaVu Sans Mono, monospace</FontFamily>
+
+      <!-- 24 × 24 line icons, drawn with a stroke -->
+      <StreamGeometry x:Key="IconOverview">M3,3 H10 V12 H3 Z M14,3 H21 V8 H14 Z M14,12 H21 V21 H14 Z M3,16 H10 V21 H3 Z</StreamGeometry>
+      <StreamGeometry x:Key="IconChevron">M9,5 L16,12 L9,19</StreamGeometry>
+      <StreamGeometry x:Key="IconScreen">M3,4 H21 V16 H3 Z M8,20 H16 M12,16 V20</StreamGeometry>
+      <StreamGeometry x:Key="IconCamera">M2,6 H16 V18 H2 Z M16,10.5 L22,7 V17 L16,13.5</StreamGeometry>
+      <StreamGeometry x:Key="IconAudio">M9,5 A3,3 0 0 1 15,5 V11 A3,3 0 0 1 9,11 Z M5,11 A7,7 0 0 0 19,11 M12,18 V22</StreamGeometry>
+      <StreamGeometry x:Key="IconMouse">M5,3 L19,11 L12.5,12.5 L9.5,19 Z M13,13 L18.5,19.5</StreamGeometry>
+      <StreamGeometry x:Key="IconClock">M12,3 A9,9 0 1 1 11.99,3 Z M12,7 V12 L15.5,14</StreamGeometry>
+      <StreamGeometry x:Key="IconFolder">M3,5 H9 L11,7.5 H21 V19 H3 Z</StreamGeometry>
+      <StreamGeometry x:Key="IconList">M4,6 H20 M4,12 H20 M4,18 H14</StreamGeometry>
+      <StreamGeometry x:Key="IconWindow">M3,4 H21 V20 H3 Z M3,9 H21</StreamGeometry>
+      <StreamGeometry x:Key="IconRegion">M4,8 V4 H8 M16,4 H20 V8 M20,16 V20 H16 M8,20 H4 V16</StreamGeometry>
+      <StreamGeometry x:Key="IconRefresh">M20,5 V10 H15 M19.5,10 A8,8 0 1 0 20,14</StreamGeometry>
+    </ResourceDictionary>
+  </Application.Resources>
+
+  <Application.Styles>
+    <FluentTheme />
+    <StyleInclude Source="avares://ScreenRecorder.UI/Views/Styles.axaml" />
+  </Application.Styles>
+</Application>

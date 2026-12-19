@@ -147,7 +147,7 @@ public static class CursorOverlayExporter
 
         var otio = Path.Combine(sessionFolder, "timeline.otio");
         if (File.Exists(otio) && FrameRate.TryParse(manifest.Timecode.MasterRate, out var master))
-            await File.WriteAllTextAsync(otio, OtioWriter.Build(manifest, sessionFolder, master), ct);
+            await OtioWriter.WriteAsync(otio, manifest, sessionFolder, master, ct);
         return output;
     }
 

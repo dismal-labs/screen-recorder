@@ -187,19 +187,21 @@ public sealed class LayoutPreviewEngine
     {
         private readonly IPreviewPicture _source;
         private readonly Task _opening;
-        private readonly BgraImage _image;
+        private readonly CancellationTokenSource _cancel = new();
+        private BgraImage? _image; // the size is only known once the source is open
         private bool _hasImage;
 
         public LiveInput(IPreviewPicture source)
         {
             _source = source;
-            _image = new BgraImage(source.Width, source.Height);
-            _opening = Task.Run(source.Start);
+            _opening = Task.Run(() => source.Start(_cancel.Token));
         }
 
         public BgraImage? Latest()
         {
-            if (_opening.IsCompletedSuccessfully && _source.TryCopyLatest(_image.Pixels)) _hasImage = true;
+            if (!_opening.IsCompletedSuccessfully) return null;
+            _image ??= new BgraImage(_source.Width, _source.Height);
+            if (_source.TryCopyLatest(_image.Pixels)) _hasImage = true;
             return _hasImage ? _image : null;
         }
 
@@ -212,6 +214,7 @@ public sealed class LayoutPreviewEngine
         public void Dispose()
         {
             // Start() must have returned before the source can be released.
+            _cancel.Cancel();
             try { _opening.Wait(); } catch (AggregateException) { }
             _source.Dispose();
         }

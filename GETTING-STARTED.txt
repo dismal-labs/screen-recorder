@@ -12,8 +12,8 @@ ScreenRecorder - getting started on Windows 10 (2004+) / 11
    installed for the app only), or winget install Gyan.FFmpeg, or put ffmpeg.exe
    next to ScreenRecorder.exe.
 
-3. SMALL download only: install the .NET 10 Desktop Runtime once:
-       winget install Microsoft.DotNet.DesktopRuntime.10
+3. SMALL download only: install the .NET 10 Runtime once:
+       winget install Microsoft.DotNet.Runtime.10
    (The STANDALONE download already includes it.)
 
 4. Double-click ScreenRecorder.exe.
@@ -28,5 +28,7 @@ DaVinci Resolve cursor plugin (optional)
    In the resolve folder, right-click install.ps1 > "Run with PowerShell"
    (or: powershell -ExecutionPolicy Bypass -File resolve\install.ps1), then restart Resolve.
    See resolve\README.md.
+
+macOS and Linux: see README.md (Requirements, Building).
 
 Full documentation: README.md

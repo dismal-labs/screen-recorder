@@ -42,6 +42,24 @@ public class MouseTrackWriterTests
     }
 }
 
+public class ScaledMouseTrackTests
+{
+    [Fact]
+    public void DesktopPointsAreScaledToVideoPixels()
+    {
+        var clock = new SessionClock(new FakeClock());
+        clock.SetOrigin(0, DateTime.UtcNow);
+        var sw = new StringWriter();
+        // Retina display: 100x50 points recorded as 200x100 pixels.
+        var w = new MouseTrackWriter(sw, clock, FrameRate.Fps60, default, () => new RectI(10, 20, 100, 50), 200, 100);
+        w.Write(new MouseEvent(0, MouseEventKind.Sample, 60.5, 30.5));
+        w.Write(new MouseEvent(0, MouseEventKind.Sample, 110, 30));
+        var rows = sw.ToString().Split(Environment.NewLine);
+        Assert.Equal(["60", "30", "101", "21", "0.505000", "0.210000", "1"], rows[1].Split(',')[6..13]);
+        Assert.Equal("0", rows[2].Split(',')[12]); // right edge is outside
+    }
+}
+
 public class DshowParserTests
 {
     private const string NewStyle = """
@@ -206,6 +224,94 @@ public class SessionTests
         Assert.Equal(600, (double)clip["source_range"]!["duration"]!["value"]!);
         Assert.StartsWith("file://", (string?)clip["media_reference"]!["target_url"]);
     }
+
+    private static SessionManifest CameraTake(params (int W, int H)[] cameras)
+    {
+        var m = new SessionManifest
+        {
+            DurationSeconds = 10, CameraOverlay = new(),
+            Timecode = { OriginSeconds = 3600, MasterRate = "60/1" },
+            Tracks = { new() { Id = "screen", Kind = "video", Role = "screen", File = "screen.mov", Name = "Screen", Width = 1920, Height = 1080 } },
+        };
+        for (int i = 0; i < cameras.Length; i++)
+            m.Tracks.Add(new() { Id = $"camera-{i + 1}", Kind = "video", Role = "camera", File = $"camera-{i + 1}.mov", Name = $"Cam{i + 1}", Width = cameras[i].W, Height = cameras[i].H });
+        return m;
+    }
+
+    private static List<string?> Names(SessionManifest m) =>
+        JsonNode.Parse(OtioWriter.Build(m, Path.GetTempPath(), FrameRate.Fps60))!["tracks"]!["children"]!.AsArray().Select(t => (string?)t!["name"]).ToList();
+
+    [Fact]
+    public void CircleCameraIsAForegroundClipDirectlyAboveItsMatte()
+    {
+        var m = CameraTake((1280, 720), (640, 480));
+        Assert.Equal(["Screen", "Cam1 (circle matte)", "Cam1", "Cam2 (circle matte)", "Cam2"], Names(m));
+
+        var text = OtioWriter.Build(m, Path.GetTempPath(), FrameRate.Fps60);
+        var tracks = JsonNode.Parse(text)!["tracks"]!["children"]!.AsArray();
+        JsonNode Fx(int track, int i) => tracks[track]!["children"]![0]!["effects"]![i]!["metadata"]!["Resolve_OTIO"]!;
+        Assert.Empty(tracks[0]!["children"]![0]!["effects"]!.AsArray());
+        Assert.Equal(28, (int)Fx(1, 2)["Parameters"]![0]!["Parameter Value"]!); // Alpha
+        Assert.Equal(27, (int)Fx(2, 2)["Parameters"]![0]!["Parameter Value"]!); // Foreground
+        Assert.Equal(Fx(1, 0).ToJsonString(), Fx(2, 0).ToJsonString());         // same transform
+        Assert.Contains("\"Default Parameter Value\": 1.0", text);              // Doubles keep their decimal point
+
+        var matte = tracks[1]!["children"]![0]!;
+        Assert.Equal(0, (double)matte["source_range"]!["start_time"]!["value"]!);
+        Assert.Equal(600, (double)matte["source_range"]!["duration"]!["value"]!);
+    }
+
+    [Theory]
+    [InlineData(1280, 720, 1920, 1080)]
+    [InlineData(640, 480, 1920, 1080)]
+    [InlineData(1080, 1920, 1920, 1080)]
+    [InlineData(1920, 1080, 1080, 1920)]
+    public void CirclePlacementPutsTheCircleInTheCorner(int cw, int ch, int tw, int th)
+    {
+        var o = new CameraOverlaySettings { SizePercent = 20, MarginPercent = 5, TimelineWidth = tw, TimelineHeight = th };
+        double fit = Math.Min((double)tw / cw, (double)th / ch), w = cw * fit, h = ch * fit;
+        for (int i = 0; i < 2; i++)
+        {
+            var p = CameraPlacement.Circle(o, cw, ch, i);
+            double d = Math.Min(w, h) * p.Zoom, x = tw / 2.0 + p.Pan * w, y = th / 2.0 - p.Tilt * h;
+            Assert.Equal(0.20 * th, d, 6);
+            Assert.Equal(tw - 0.05 * th - i * 0.25 * th, x + d / 2, 6);
+            Assert.Equal(th - 0.05 * th, y + d / 2, 6);
+        }
+    }
+
+    [Fact]
+    public void CamerasStayFullFrameWithoutScreenOrWhenTurnedOff()
+    {
+        var cameraOnly = CameraTake((1280, 720));
+        cameraOnly.Tracks.RemoveAt(0);
+        Assert.Equal(["Cam1"], Names(cameraOnly));
+
+        var off = CameraTake((1280, 720));
+        off.CameraOverlay!.Style = CameraOverlayStyle.FullFrame;
+        Assert.Equal(["Screen", "Cam1"], Names(off));
+
+        var old = CameraTake((1280, 720));
+        old.CameraOverlay = null; // session.json from an older version
+        Assert.Equal(["Screen", "Cam1"], Names(old));
+    }
+
+    [Fact]
+    public async Task WritesMatteNextToTimelineAndKeepsLayoutInManifest()
+    {
+        var dir = Directory.CreateTempSubdirectory("sr-otio-").FullName;
+        try
+        {
+            var m = SessionManifest.FromJson(CameraTake((64, 48)).ToJson());
+            Assert.Equal(CameraOverlayStyle.CircleBottomRight, m.CameraOverlay!.Style);
+            await OtioWriter.WriteAsync(Path.Combine(dir, "timeline.otio"), m, dir, FrameRate.Fps60);
+            var png = File.ReadAllBytes(Path.Combine(dir, "camera-1_circle-matte.png"));
+            Assert.Equal(64, System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(png.AsSpan(16)));
+            Assert.Equal(48, System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(png.AsSpan(20)));
+            Assert.Equal(6, png[25]); // RGBA
+        }
+        finally { Directory.Delete(dir, true); }
+    }
 }
 
 public class MouseTrackFileTests
@@ -250,6 +356,5 @@ public class EncoderPresetTests
         var a = FfmpegArgs.ForRawBgraEncode(new RawVideoEncodeJob(1920, 1080, FrameRate.Fps60, EncoderPreset.ById("prores-4444"),
             default, DateTime.UtcNow, "s", "s.mov"));
         Assert.Equal("yuv444p10le", a[a.IndexOf("-pix_fmt", a.IndexOf("-c:v")) + 1]);
-        Assert.Equal("mf-h264", EncoderPreset.Default.Id); // built-in H.264 is the default since ffmpeg became optional
     }
 }
