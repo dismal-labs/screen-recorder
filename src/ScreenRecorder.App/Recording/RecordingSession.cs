@@ -12,9 +12,6 @@ using ScreenRecorder.Core.Video;
 
 namespace ScreenRecorder.App.Recording;
 
-/// <summary>What to capture for the screen track, resolved from live handles chosen in the UI.</summary>
-public sealed record ScreenTarget(CaptureSourceKind Kind, MonitorTarget? Monitor, WindowTarget? Window, RectI? Region);
-
 /// <summary>
 /// Orchestrates one take. Sequence:
 /// 1. arm all sources (screen capture, cameras, audio devices) so they are live;
@@ -85,55 +82,12 @@ public sealed class RecordingSession : IDisposable
         if (_s.Screen.Enabled)
         {
             if (_target is null) throw new InvalidOperationException("No screen capture target selected.");
-            if (!WgcFrameSource.IsSupported) throw new PlatformNotSupportedException("Windows.Graphics.Capture is not supported (requires Windows 10 1903+).");
             var rate = FrameRate.Parse(_s.Screen.FrameRate);
-            WgcFrameSource src;
-            switch (_target.Kind)
-            {
-                case CaptureSourceKind.Monitor:
-                {
-                    var m = _target.Monitor ?? throw new InvalidOperationException("No monitor selected.");
-                    var item = WinRtInterop.CreateItemForMonitor(m.Handle);
-                    var (w, h) = CaptureGeometry.EvenSize(item.Size.Width, item.Size.Height);
-                    src = new WgcFrameSource(item, w, h, null, _s.Screen.CaptureCursor, _s.Screen.HideCaptureBorder);
-                    _screenArea = m.Bounds with { Width = w, Height = h };
-                    _screenAreaProvider = () => _screenArea;
-                    break;
-                }
-                case CaptureSourceKind.Window:
-                {
-                    var win = _target.Window ?? throw new InvalidOperationException("No window selected.");
-                    var item = WinRtInterop.CreateItemForWindow(win.Handle);
-                    var (w, h) = CaptureGeometry.EvenSize(item.Size.Width, item.Size.Height);
-                    src = new WgcFrameSource(item, w, h, null, _s.Screen.CaptureCursor, _s.Screen.HideCaptureBorder);
-                    var initial = CaptureTargets.WindowBounds(win.Handle) ?? new RectI(0, 0, w, h);
-                    _screenArea = initial with { Width = w, Height = h };
-                    var last = _screenArea;
-                    _screenAreaProvider = () =>
-                    {
-                        if (CaptureTargets.WindowBounds(win.Handle) is { } b) last = b with { Width = w, Height = h };
-                        return last;
-                    };
-                    break;
-                }
-                default:
-                {
-                    var region = _target.Region ?? throw new InvalidOperationException("No region selected.");
-                    var monitors = CaptureTargets.Monitors();
-                    int idx = CaptureGeometry.BestMonitorIndex(region, monitors.Select(m => m.Bounds).ToList());
-                    if (idx < 0) throw new InvalidOperationException("The selected region is not on any monitor.");
-                    var mon = monitors[idx];
-                    var clamped = CaptureGeometry.ClampRegionToMonitor(region, mon.Bounds)!.Value;
-                    if (clamped != region)
-                        _warnings.Add($"Region {region} was clipped to {clamped} (regions must lie on a single monitor; sizes must be even).");
-                    var item = WinRtInterop.CreateItemForMonitor(mon.Handle);
-                    var crop = new RectI(clamped.X - mon.Bounds.X, clamped.Y - mon.Bounds.Y, clamped.Width, clamped.Height);
-                    src = new WgcFrameSource(item, clamped.Width, clamped.Height, crop, _s.Screen.CaptureCursor, _s.Screen.HideCaptureBorder);
-                    _screenArea = clamped;
-                    _screenAreaProvider = () => _screenArea;
-                    break;
-                }
-            }
+            var capture = ScreenCapture.Create(_target, _s.Screen.CaptureCursor, _s.Screen.HideCaptureBorder);
+            var src = capture.Source;
+            _screenAreaProvider = capture.Area;
+            _screenArea = capture.Area();
+            if (capture.Warning is not null) _warnings.Add(capture.Warning);
             src.Closed += () => _log("Captured window closed; the screen track will hold its last frame.");
             src.Start();
             var preset = EncoderPreset.ById(_s.Screen.EncoderPreset);

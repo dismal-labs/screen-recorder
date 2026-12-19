@@ -35,6 +35,8 @@ public sealed class AudioTrackRecorder : IDisposable
     public string? FilePath { get; private set; }
     public long DiscontinuityPackets { get; private set; }
     public long TimestampErrors { get; private set; }
+    /// <summary>Receives the live signal level from arming on (used by the layout preview). Set before <see cref="Arm"/>.</summary>
+    public PeakTap? Level { get; init; }
     public AudioAlignerStats? Stats => _aligner?.Stats;
 
     public AudioTrackRecorder(string id, string deviceId, string deviceName, bool loopback, bool keepAlive,
@@ -149,6 +151,7 @@ public sealed class AudioTrackRecorder : IDisposable
                     }
                     capture.ReleaseBuffer(frames);
 
+                    Level?.Push(floats.AsSpan(0, samples));
                     _aligner?.Push(floats.AsSpan(0, samples), ticks);
                     packet = capture.GetNextPacketSize();
                 }

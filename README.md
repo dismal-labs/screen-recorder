@@ -35,6 +35,18 @@ Each video track has its own frame rate (e.g. screen at 60 fps, webcam at 30 fps
 
 By default the recorder window hides itself from captures.
 
+## Layout preview
+
+**Preview layouts…** (next to Start) opens a live viewer that combines the chosen screen, webcam and microphone in ready-made layouts, so you can decide on the look before you record:
+
+![The seven layouts](docs/layouts.png)
+
+* The selected layout is shown large, and all of them run as live tiles below. Click a tile, use ←/→ or press 1–7. F11 toggles full screen, Esc closes. The last layout is remembered.
+* It uses what is ticked in the main window: the first ticked camera (with several, pick one in the viewer) and all ticked microphones. Press the button again after changing something. Missing sources are drawn as placeholders.
+* The voice meter covers -50 to 0 dBFS: green for normal speech, amber above -12 dBFS, red above -2 dBFS.
+* It's only a preview. Recordings are still separate, full-size tracks. Starting a recording closes the viewer, because cameras can usually be opened only once.
+* The viewer is always hidden from screen capture, so it never films itself.
+
 ## How sync works
 
 Everything is locked to one master clock (QueryPerformanceCounter):
@@ -153,7 +165,8 @@ Built-in presets write `.mov` files with the app's own QuickTime muxer: `avc1`/`
 ```
 src/ScreenRecorder.Core   platform-neutral: frame rates, timecode (DF/NDF), audio aligner,
                           BWF/RF64 writer, mouse CSV, MOV muxer (H.264/HEVC/PNG + tmcd),
-                          avcC/hvcC, BGRA→NV12, PNG encoder, ffmpeg args, manifest, OTIO
+                          avcC/hvcC, BGRA→NV12, PNG encoder, ffmpeg args, manifest, OTIO,
+                          layout presets, compositor and live preview engine
 src/ScreenRecorder.Overlay  cross-platform `cursor-overlay` CLI (renders cursor-overlay.mov)
 src/ScreenRecorder.App    Windows: WinForms UI, Windows.Graphics.Capture (D3D11), WASAPI (NAudio),
                           Media Foundation encoders and cameras, optional ffmpeg encoder processes,

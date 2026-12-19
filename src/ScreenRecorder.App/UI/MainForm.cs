@@ -6,6 +6,7 @@ using ScreenRecorder.App.Audio;
 using ScreenRecorder.App.Capture;
 using ScreenRecorder.App.MediaFoundation;
 using ScreenRecorder.App.Native;
+using ScreenRecorder.App.Preview;
 using ScreenRecorder.App.Recording;
 using ScreenRecorder.Core.Audio;
 using ScreenRecorder.Core.Mouse;
@@ -28,6 +29,7 @@ public sealed class MainForm : Form
     private CancellationTokenSource? _startCts;
     private string? _ffmpeg;
     private bool _loading;
+    private LayoutPreviewForm? _preview;
 
     private List<MonitorTarget> _monitors = [];
     private List<WindowTarget> _windows = [];
@@ -95,6 +97,7 @@ public sealed class MainForm : Form
 
     // Bottom
     private readonly Button _btnStart = new() { Text = "● Start recording  (Ctrl+Alt+R)", Height = 44, Dock = DockStyle.Fill, Font = new Font(SystemFonts.MessageBoxFont!.FontFamily, 11, FontStyle.Bold) };
+    private readonly Button _btnPreview = new() { Text = "Preview layouts…", Dock = DockStyle.Fill };
     private readonly Label _lblStatus = new() { AutoSize = false, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, Font = new Font(FontFamily.GenericMonospace, 9.5f) };
     private readonly TextBox _txtLog = new() { Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, Dock = DockStyle.Fill, Font = new Font(FontFamily.GenericMonospace, 8.5f), WordWrap = false };
     private readonly System.Windows.Forms.Timer _statusTimer = new() { Interval = 200 };
@@ -245,7 +248,12 @@ public sealed class MainForm : Form
         root.RowStyles.Add(new RowStyle(SizeType.Absolute, 28));
         root.RowStyles.Add(new RowStyle(SizeType.Percent, 28));
         root.Controls.Add(_configPanel, 0, 0);
-        root.Controls.Add(_btnStart, 0, 1);
+        var actions = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = Padding.Empty };
+        actions.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 78));
+        actions.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 22));
+        actions.Controls.Add(_btnStart, 0, 0);
+        actions.Controls.Add(_btnPreview, 1, 0);
+        root.Controls.Add(actions, 0, 1);
         root.Controls.Add(_lblStatus, 0, 2);
         root.Controls.Add(_txtLog, 0, 3);
         Controls.Add(root);
@@ -258,6 +266,7 @@ public sealed class MainForm : Form
         _btnRefreshAudio.Click += (_, _) => RefreshAudio();
         _btnRefreshCameras.Click += async (_, _) => await RefreshCamerasAsync();
         _btnStart.Click += async (_, _) => await StartStopAsync();
+        _btnPreview.Click += async (_, _) => await ShowPreviewAsync();
         _btnRenderOverlay.Click += async (_, _) =>
         {
             using var d = new FolderBrowserDialog { SelectedPath = _txtFolder.Text, Description = "Choose a recorded session folder (contains session.json)" };
@@ -401,6 +410,8 @@ public sealed class MainForm : Form
             Close();
             return;
         }
+        _preview?.Close(); // remembers the layout and stops the cameras
+        _preview?.Released.Wait(3000);
         try { CollectSettings(); _settings.Save(SettingsPath); } catch (Exception) { }
         NativeMethods.UnregisterHotKey(Handle, HotkeyId);
         base.OnFormClosing(e);
@@ -725,6 +736,43 @@ public sealed class MainForm : Form
         return new ScreenTarget(CaptureSourceKind.Monitor, m, null, null);
     }
 
+    // ───────────────────────── layout preview ─────────────────────────
+
+    /// <summary>Opens the live layout viewer with the current choices (again: reopens it with the new choices).</summary>
+    private async Task ShowPreviewAsync()
+    {
+        _btnPreview.Enabled = _btnStart.Enabled = false; // Start would race for the same devices
+        try
+        {
+            CollectSettings();
+            ScreenTarget? target;
+            try { target = BuildTarget(); }
+            catch (InvalidOperationException ex)
+            {
+                MessageBox.Show(this, ex.Message, "Layout preview", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+            await ClosePreviewAsync();
+            if (IsDisposed) return;
+            // The recorded cursor is usually a separate overlay; show the live one so the picture looks finished.
+            var inputs = new WindowsPreviewInputs(target, _settings.Screen.CaptureCursor || _settings.Mouse.Enabled,
+                _settings.Screen.HideCaptureBorder, _settings.Cameras, _settings.Audio.Devices.Where(d => !d.Loopback).ToList(), Log);
+            var form = _preview = new LayoutPreviewForm(inputs, _settings.PreviewLayout, Log);
+            form.FormClosed += (_, _) => _settings.PreviewLayout = form.LayoutId;
+            form.Show(this);
+        }
+        finally { _btnPreview.Enabled = _btnStart.Enabled = true; }
+    }
+
+    /// <summary>Closes the viewer and waits until its cameras and microphones are free again.</summary>
+    private async Task ClosePreviewAsync()
+    {
+        if (_preview is not { } form) return;
+        form.Close();
+        await form.Released; // also covers a viewer the user closed a moment ago
+        _preview = null;
+    }
+
     // ───────────────────────── recording ─────────────────────────
 
     private async Task StartStopAsync()
@@ -747,10 +795,12 @@ public sealed class MainForm : Form
         }
         try { _settings.Save(SettingsPath); } catch (Exception ex) { Log("Could not save settings: " + ex.Message); }
 
+        _btnStart.Enabled = _btnPreview.Enabled = false;
+        await ClosePreviewAsync();
+        if (IsDisposed) return; // the app was closed meanwhile
         _session = new RecordingSession(_settings, target, _ffmpeg, Log);
         _startCts = new CancellationTokenSource();
         SetRecordingUi(true);
-        _btnStart.Enabled = false;
         Log($"Starting session in {_session.Folder}");
         _statusTimer.Start();
         try
@@ -829,6 +879,7 @@ public sealed class MainForm : Form
     private void SetRecordingUi(bool recording)
     {
         _configPanel.Enabled = !recording;
+        _btnPreview.Enabled = !recording;
         _btnStart.Text = recording ? "■ Stop recording  (Ctrl+Alt+R)" : "● Start recording  (Ctrl+Alt+R)";
         _btnStart.BackColor = recording ? Color.MistyRose : SystemColors.Control;
     }
