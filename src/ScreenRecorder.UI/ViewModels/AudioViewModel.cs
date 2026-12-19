@@ -1,0 +1,78 @@
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using ScreenRecorder.Core.Audio;
+using ScreenRecorder.Core.Session;
+using ScreenRecorder.UI.Backend;
+
+namespace ScreenRecorder.UI.ViewModels;
+
+public sealed partial class AudioDeviceViewModel(AudioEndpoint endpoint, bool enabled) : ObservableObject
+{
+    public AudioEndpoint Endpoint { get; } = endpoint;
+    public string Name => Endpoint.Name;
+    public bool IsDefault => Endpoint.IsDefault;
+    [ObservableProperty] public partial bool IsEnabled { get; set; } = enabled;
+}
+
+public sealed partial class AudioViewModel(IPlatformBackend backend, Action<string> log) : PageViewModel("Audio", "IconAudio")
+{
+    private List<AudioDeviceSelection> _saved = [];
+
+    public BackendCapabilities Capabilities => backend.Capabilities;
+    public IReadOnlyList<string> SampleFormats { get; } = ["32-bit float", "24-bit PCM", "16-bit PCM"]; // index = OutputSampleFormat
+
+    [ObservableProperty] public partial IReadOnlyList<AudioDeviceViewModel> Outputs { get; set; } = [];
+    [ObservableProperty] public partial IReadOnlyList<AudioDeviceViewModel> Inputs { get; set; } = [];
+    [ObservableProperty] public partial int SampleFormat { get; set; }
+    [ObservableProperty] public partial bool KeepAlive { get; set; }
+    [ObservableProperty] public partial double LatencyMs { get; set; }
+
+    private IEnumerable<AudioDeviceViewModel> Enabled => Outputs.Concat(Inputs).Where(d => d.IsEnabled);
+
+    public override string Summary
+    {
+        get
+        {
+            var on = Enabled.ToList();
+            return on.Count switch { 0 => "Off", 1 => on[0].Name, _ => $"{on.Count} devices" };
+        }
+    }
+
+    [RelayCommand]
+    public void Refresh()
+    {
+        try
+        {
+            if (Capabilities.SystemAudio) Outputs = List(render: true, Outputs);
+            Inputs = List(render: false, Inputs);
+        }
+        catch (Exception ex) { log("Audio device enumeration failed: " + ex.Message); }
+    }
+
+    private List<AudioDeviceViewModel> List(bool render, IReadOnlyList<AudioDeviceViewModel> current) =>
+        backend.AudioDevices(render).Select(d =>
+        {
+            var on = current.FirstOrDefault(c => c.Endpoint.Id == d.Id)?.IsEnabled
+                     ?? _saved.Any(s => s.DeviceId == d.Id && s.Loopback == render);
+            var vm = new AudioDeviceViewModel(d, on);
+            vm.PropertyChanged += (_, _) => OnPropertyChanged(nameof(Summary));
+            return vm;
+        }).ToList();
+
+    public override void Load(RecordingSettings s)
+    {
+        _saved = s.Audio.Devices;
+        SampleFormat = (int)s.Audio.SampleFormat;
+        KeepAlive = s.Audio.KeepAliveLoopback;
+        LatencyMs = s.Audio.LatencyCompensationMs;
+        Refresh();
+    }
+
+    public override void Save(RecordingSettings s)
+    {
+        s.Audio.Devices = Enabled.Select(d => new AudioDeviceSelection { DeviceId = d.Endpoint.Id, Name = d.Name, Loopback = d.Endpoint.IsRender }).ToList();
+        s.Audio.SampleFormat = (OutputSampleFormat)Math.Max(0, SampleFormat);
+        s.Audio.KeepAliveLoopback = KeepAlive;
+        s.Audio.LatencyCompensationMs = LatencyMs;
+    }
+}

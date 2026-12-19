@@ -1,0 +1,41 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:v="using:ScreenRecorder.UI.Views" xmlns:vm="using:ScreenRecorder.UI.ViewModels"
+             x:Class="ScreenRecorder.UI.Views.MousePage" x:DataType="vm:MouseViewModel">
+  <StackPanel>
+    <Border Classes="group">
+      <StackPanel>
+        <v:SettingRow Header="Record the mouse" Description="Positions, clicks and scrolling are saved to mouse.csv">
+          <ToggleSwitch IsChecked="{Binding IsEnabled}" />
+        </v:SettingRow>
+        <v:SettingRow Header="Position samples per second" Description="0 saves clicks and scrolling only" IsEnabled="{Binding IsEnabled}">
+          <NumericUpDown Value="{Binding SampleRateHz}" Minimum="0" Maximum="1000" Increment="10" />
+        </v:SettingRow>
+        <v:SettingRow Header="Also save every raw move" IsEnabled="{Binding IsEnabled}">
+          <ToggleSwitch IsChecked="{Binding RecordRawMoves}" />
+        </v:SettingRow>
+      </StackPanel>
+    </Border>
+
+    <TextBlock Classes="section" Text="Cursor video" />
+    <Border Classes="group">
+      <StackPanel>
+        <v:SettingRow Header="Render after recording" Description="A transparent video of the cursor to place above the screen recording" IsEnabled="{Binding IsEnabled}">
+          <ToggleSwitch IsChecked="{Binding RenderOverlay}" />
+        </v:SettingRow>
+        <v:SettingRow Header="Cursor size" Description="0 matches the monitor's display scaling">
+          <NumericUpDown Value="{Binding OverlayScale}" Minimum="0" Maximum="8" Increment="0.25" />
+        </v:SettingRow>
+        <v:SettingRow Header="Show click ripples">
+          <ToggleSwitch IsChecked="{Binding OverlayClicks}" />
+        </v:SettingRow>
+        <v:SettingRow Header="Format" Description="{Binding OverlayCodec.Notes}">
+          <ComboBox Width="260" ItemsSource="{Binding Catalog.OverlayCodecs}" SelectedItem="{Binding OverlayCodec}" ItemTemplate="{StaticResource CodecTemplate}" />
+        </v:SettingRow>
+        <v:SettingRow Header="Render for an older recording" Description="Uses the size, ripples and format above">
+          <Button Content="Choose recording…"
+                  Command="{Binding $parent[v:MainWindow].ViewModel.RenderOverlayCommand}" />
+        </v:SettingRow>
+      </StackPanel>
+    </Border>
+  </StackPanel>
+</UserControl>

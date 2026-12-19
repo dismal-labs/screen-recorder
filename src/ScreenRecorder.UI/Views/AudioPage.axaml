@@ -1,0 +1,53 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:v="using:ScreenRecorder.UI.Views" xmlns:vm="using:ScreenRecorder.UI.ViewModels"
+             x:Class="ScreenRecorder.UI.Views.AudioPage" x:DataType="vm:AudioViewModel">
+  <UserControl.Resources>
+    <DataTemplate x:Key="DeviceTemplate" x:DataType="vm:AudioDeviceViewModel">
+      <CheckBox IsChecked="{Binding IsEnabled}" Padding="8,0,0,0" Margin="16,6" AutomationProperties.Name="{Binding Name}">
+        <StackPanel Orientation="Horizontal" Spacing="8">
+          <TextBlock Text="{Binding Name}" />
+          <Border Classes="tag" IsVisible="{Binding IsDefault}"><TextBlock Text="default" /></Border>
+        </StackPanel>
+      </CheckBox>
+    </DataTemplate>
+  </UserControl.Resources>
+  <StackPanel>
+    <DockPanel>
+      <Button DockPanel.Dock="Right" Content="Refresh" Command="{Binding RefreshCommand}" AutomationProperties.Name="Refresh audio devices" />
+      <TextBlock Classes="muted" VerticalAlignment="Center" Text="Each device is recorded to its own WAV file." />
+    </DockPanel>
+
+    <StackPanel IsVisible="{Binding Capabilities.SystemAudio}">
+      <TextBlock Classes="section" Text="System audio" />
+      <Border Classes="group" Padding="0,6">
+        <Panel>
+          <ItemsControl ItemsSource="{Binding Outputs}" ItemTemplate="{StaticResource DeviceTemplate}" />
+          <TextBlock Classes="muted" Margin="16,8" Text="No output devices found." IsVisible="{Binding !Outputs.Count}" />
+        </Panel>
+      </Border>
+    </StackPanel>
+
+    <TextBlock Classes="section" Text="Microphones and line inputs" />
+    <Border Classes="group" Padding="0,6">
+      <Panel>
+        <ItemsControl ItemsSource="{Binding Inputs}" ItemTemplate="{StaticResource DeviceTemplate}" />
+        <TextBlock Classes="muted" Margin="16,8" Text="No input devices found." IsVisible="{Binding !Inputs.Count}" />
+      </Panel>
+    </Border>
+
+    <TextBlock Classes="section" Text="Format" />
+    <Border Classes="group">
+      <StackPanel>
+        <v:SettingRow Header="Sample format">
+          <ComboBox Width="180" ItemsSource="{Binding SampleFormats}" SelectedIndex="{Binding SampleFormat}" />
+        </v:SettingRow>
+        <v:SettingRow Header="Latency compensation" Description="Milliseconds. Shifts all audio against the video.">
+          <NumericUpDown Value="{Binding LatencyMs}" Minimum="-500" Maximum="500" />
+        </v:SettingRow>
+        <v:SettingRow Header="Keep system audio clocked" Description="Plays inaudible silence so quiet passages keep exact timing" IsVisible="{Binding Capabilities.SystemAudio}">
+          <ToggleSwitch IsChecked="{Binding KeepAlive}" />
+        </v:SettingRow>
+      </StackPanel>
+    </Border>
+  </StackPanel>
+</UserControl>
