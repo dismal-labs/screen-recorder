@@ -11,6 +11,7 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/ScreenRecorder.Core.Tests/ScreenRecorder.Core.Tests.csproj" />
+    <Project Path="tests/ScreenRecorder.Platform.Tests/ScreenRecorder.Platform.Tests.csproj" />
     <Project Path="tests/ScreenRecorder.UI.Tests/ScreenRecorder.UI.Tests.csproj" />
   </Folder>
   <Folder Name="/tools/">
