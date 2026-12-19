@@ -92,6 +92,7 @@ public sealed class RecordingSettings
     public TimecodeSettings Timecode { get; set; } = new();
     public bool ExcludeRecorderWindowFromCapture { get; set; } = true;
     public bool WriteOtioTimeline { get; set; } = true;
+    public CameraOverlaySettings CameraOverlay { get; set; } = new();
 
     public static readonly JsonSerializerOptions JsonOptions = new()
     {

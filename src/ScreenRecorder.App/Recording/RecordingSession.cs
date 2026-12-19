@@ -322,7 +322,7 @@ public sealed class RecordingSession : IDisposable
         var manifest = BuildManifest();
         await File.WriteAllTextAsync(Path.Combine(Folder, "session.json"), manifest.ToJson());
         if (_s.WriteOtioTimeline)
-            await File.WriteAllTextAsync(Path.Combine(Folder, "timeline.otio"), OtioWriter.Build(manifest, Folder, MasterRate));
+            await OtioWriter.WriteAsync(Path.Combine(Folder, "timeline.otio"), manifest, Folder, MasterRate);
         return manifest;
     }
 
@@ -337,6 +337,7 @@ public sealed class RecordingSession : IDisposable
             Project = _s.Project,
             Machine = Environment.MachineName,
             DurationSeconds = durationSeconds,
+            CameraOverlay = _s.CameraOverlay,
             Clock =
             {
                 Frequency = Clock.Frequency,

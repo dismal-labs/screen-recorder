@@ -91,6 +91,8 @@ public sealed class MainForm : Form
     private readonly Label _lblFfmpeg = new() { AutoSize = true, MaximumSize = new Size(440, 0) };
     private readonly Button _btnGetFfmpeg = new() { Text = "Download ffmpeg (optional: ProRes / FFV1 / x264 presets, ≈120 MB)", AutoSize = true, Visible = false };
     private readonly CheckBox _chkOtio = new() { Text = "Write OpenTimelineIO timeline (timeline.otio)", AutoSize = true };
+    private readonly ComboBox _cboCamLayout = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 200 };
+    private readonly NumericUpDown _numCamLayoutSize = new() { Minimum = 5, Maximum = 90, Width = 55 };
     private readonly CheckBox _chkExclude = new() { Text = "Hide this window from recordings", AutoSize = true };
 
     // Bottom
@@ -158,6 +160,7 @@ public sealed class MainForm : Form
         _cboSampleFormat.Items.AddRange(["32-bit float", "24-bit PCM", "16-bit PCM"]);
         _cboTcMode.Items.AddRange(["Time of day", "Zero (00:00:00:00)", "Custom start"]);
         _cboCursor.Items.AddRange(["Not in video – separate track only (best for editing)", "In the video (burned in) – plus separate track"]);
+        _cboCamLayout.Items.AddRange(["Full frame", "Circle, bottom right (Resolve)"]); // order = CameraOverlayStyle
         FillOverlayCodecs();
 
         var screen = Group("Screen video",
@@ -225,6 +228,7 @@ public sealed class MainForm : Form
             _lblFfmpeg,
             _btnGetFfmpeg,
             _chkOtio,
+            Row(L("Cameras in timeline"), _cboCamLayout, L("size (% of height)"), _numCamLayoutSize),
             _chkExclude,
             _btnRenderOverlay);
 
@@ -270,6 +274,8 @@ public sealed class MainForm : Form
         _cboTcMode.SelectedIndexChanged += (_, _) => _txtTcCustom.Enabled = _cboTcMode.SelectedIndex == 2;
         _cboEncoder.SelectedIndexChanged += (_, _) => UpdateArgsEnabled();
         _chkExclude.CheckedChanged += (_, _) => ApplyCaptureExclusion();
+        _chkOtio.CheckedChanged += (_, _) => UpdateCamLayoutEnabled();
+        _cboCamLayout.SelectedIndexChanged += (_, _) => UpdateCamLayoutEnabled();
         _txtFfmpeg.Leave += async (_, _) => await DetectFfmpegAsync();
 
         _clbCameras.ItemCheck += (_, e) => BeginInvoke(() => OnCameraChecked(e.Index));
@@ -658,7 +664,16 @@ public sealed class MainForm : Form
         _txtProject.Text = s.Project;
         _txtFfmpeg.Text = s.FfmpegPath;
         _chkOtio.Checked = s.WriteOtioTimeline;
+        _cboCamLayout.SelectedIndex = (int)s.CameraOverlay.Style;
+        _numCamLayoutSize.Value = (decimal)Math.Clamp(s.CameraOverlay.SizePercent, 5, 90);
+        UpdateCamLayoutEnabled();
         _chkExclude.Checked = s.ExcludeRecorderWindowFromCapture;
+    }
+
+    private void UpdateCamLayoutEnabled()
+    {
+        _cboCamLayout.Enabled = _chkOtio.Checked;
+        _numCamLayoutSize.Enabled = _chkOtio.Checked && _cboCamLayout.SelectedIndex == (int)CameraOverlayStyle.CircleBottomRight;
     }
 
     private void CollectSettings()
@@ -706,6 +721,8 @@ public sealed class MainForm : Form
         s.Project = _txtProject.Text.Trim();
         s.FfmpegPath = _txtFfmpeg.Text.Trim();
         s.WriteOtioTimeline = _chkOtio.Checked;
+        s.CameraOverlay.Style = (CameraOverlayStyle)Math.Max(0, _cboCamLayout.SelectedIndex);
+        s.CameraOverlay.SizePercent = (double)_numCamLayoutSize.Value;
         s.ExcludeRecorderWindowFromCapture = _chkExclude.Checked;
     }
 
