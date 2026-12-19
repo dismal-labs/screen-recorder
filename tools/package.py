@@ -35,6 +35,7 @@ def main():
         with tempfile.TemporaryDirectory() as stage:
             for project in ("ScreenRecorder.App", "ScreenRecorder.Overlay"):
                 subprocess.run(["dotnet", "publish", os.path.join(ROOT, "src", project), "-c", "Release", "-r", "win-x64",
+                                *(["-f", "net10.0-windows10.0.22621.0"] if project == "ScreenRecorder.App" else []),
                                 "-p:PublishSingleFile=true", "-p:DebugType=none", "-v", "quiet", "--nologo", *args, "-o", stage], check=True)
             os.makedirs(os.path.join(stage, "resolve"))
             for f in DOCS:

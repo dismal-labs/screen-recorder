@@ -1,0 +1,115 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:v="using:ScreenRecorder.UI.Views" xmlns:vm="using:ScreenRecorder.UI.ViewModels"
+             x:Class="ScreenRecorder.UI.Views.ScreenPage" x:DataType="vm:ScreenViewModel">
+  <StackPanel>
+    <Border Classes="group">
+      <v:SettingRow Header="Record the screen">
+        <ToggleSwitch IsChecked="{Binding IsEnabled}" />
+      </v:SettingRow>
+    </Border>
+
+    <StackPanel IsEnabled="{Binding IsEnabled}">
+      <TextBlock Classes="section" Text="What to capture" />
+      <UniformGrid Rows="1" ColumnSpacing="8">
+        <RadioButton Classes="tile" GroupName="Source" IsChecked="{Binding IsMonitor}" AutomationProperties.Name="Full screen">
+          <StackPanel Spacing="8">
+            <Path Classes="icon" Data="{StaticResource IconScreen}" HorizontalAlignment="Left" />
+            <TextBlock Text="Full screen" FontWeight="SemiBold" />
+            <TextBlock Classes="muted" FontSize="12" Text="Everything on one monitor" />
+          </StackPanel>
+        </RadioButton>
+        <RadioButton Classes="tile" GroupName="Source" IsChecked="{Binding IsWindow}" AutomationProperties.Name="Window">
+          <StackPanel Spacing="8">
+            <Path Classes="icon" Data="{StaticResource IconWindow}" HorizontalAlignment="Left" />
+            <TextBlock Text="Window" FontWeight="SemiBold" />
+            <TextBlock Classes="muted" FontSize="12" Text="One app, even when it's covered" />
+          </StackPanel>
+        </RadioButton>
+        <RadioButton Classes="tile" GroupName="Source" IsChecked="{Binding IsRegion}" IsVisible="{Binding Capabilities.RegionCapture}" AutomationProperties.Name="Region">
+          <StackPanel Spacing="8">
+            <Path Classes="icon" Data="{StaticResource IconRegion}" HorizontalAlignment="Left" />
+            <TextBlock Text="Region" FontWeight="SemiBold" />
+            <TextBlock Classes="muted" FontSize="12" Text="A rectangle you draw" />
+          </StackPanel>
+        </RadioButton>
+      </UniformGrid>
+
+      <Border Classes="group" Margin="0,8,0,0">
+        <Panel>
+          <v:SettingRow Header="Monitor" IsVisible="{Binding IsMonitor}">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <ComboBox Width="340" ItemsSource="{Binding Monitors}" SelectedItem="{Binding Monitor}" AutomationProperties.Name="Monitor">
+                <ComboBox.ItemTemplate>
+                  <DataTemplate x:DataType="vm:MonitorOption">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                      <TextBlock Text="{Binding Name}" />
+                      <TextBlock Classes="muted" Text="{Binding Detail}" TextWrapping="NoWrap" />
+                    </StackPanel>
+                  </DataTemplate>
+                </ComboBox.ItemTemplate>
+              </ComboBox>
+              <Button Classes="refresh" Command="{Binding RefreshCommand}" ToolTip.Tip="Refresh" AutomationProperties.Name="Refresh monitors">
+                <Path Classes="icon" Data="{StaticResource IconRefresh}" />
+              </Button>
+            </StackPanel>
+          </v:SettingRow>
+          <v:SettingRow Header="Window" IsVisible="{Binding IsWindow}">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <ComboBox Width="340" ItemsSource="{Binding Windows}" SelectedItem="{Binding Window}" PlaceholderText="No open windows" AutomationProperties.Name="Window">
+                <ComboBox.ItemTemplate>
+                  <DataTemplate x:DataType="vm:WindowOption">
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                      <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                      <TextBlock Grid.Column="1" Classes="muted" Text="{Binding Detail}" TextWrapping="NoWrap" />
+                    </Grid>
+                  </DataTemplate>
+                </ComboBox.ItemTemplate>
+              </ComboBox>
+              <Button Classes="refresh" Command="{Binding RefreshCommand}" ToolTip.Tip="Refresh" AutomationProperties.Name="Refresh windows">
+                <Path Classes="icon" Data="{StaticResource IconRefresh}" />
+              </Button>
+            </StackPanel>
+          </v:SettingRow>
+          <StackPanel IsVisible="{Binding IsRegion}">
+            <v:SettingRow Header="Area" Description="Must fit on one monitor">
+              <Button Content="Draw on screen…" Command="{Binding SelectRegionCommand}" />
+            </v:SettingRow>
+            <v:SettingRow Header="Position" Description="{Binding PositionHint}">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <NumericUpDown Value="{Binding RegionX}" Minimum="-32768" Maximum="32767" AutomationProperties.Name="Left" />
+                <NumericUpDown Value="{Binding RegionY}" Minimum="-32768" Maximum="32767" AutomationProperties.Name="Top" />
+              </StackPanel>
+            </v:SettingRow>
+            <v:SettingRow Header="Size" Description="{Binding SizeHint}">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <NumericUpDown Value="{Binding RegionWidth}" Minimum="16" Maximum="16384" Increment="2" AutomationProperties.Name="Width" />
+                <NumericUpDown Value="{Binding RegionHeight}" Minimum="16" Maximum="16384" Increment="2" AutomationProperties.Name="Height" />
+              </StackPanel>
+            </v:SettingRow>
+          </StackPanel>
+        </Panel>
+      </Border>
+
+      <TextBlock Classes="section" Text="Video" />
+      <Border Classes="group">
+        <StackPanel>
+          <v:SettingRow Header="Frame rate" Description="Frames per second">
+            <ComboBox Width="130" IsEditable="True" ItemsSource="{x:Static vm:FrameRates.Common}" Text="{Binding FrameRate}" />
+          </v:SettingRow>
+          <v:SettingRow Header="Encoder" Description="{Binding Encoder.Notes}">
+            <ComboBox Width="340" ItemsSource="{Binding Catalog.Encoders}" SelectedItem="{Binding Encoder}" ItemTemplate="{StaticResource CodecTemplate}" SelectionBoxItemTemplate="{StaticResource CodecShortTemplate}" />
+          </v:SettingRow>
+          <v:SettingRow Header="Extra ffmpeg arguments" Description="Added to the preset's output options" IsVisible="{Binding Encoder.RequiresFfmpeg, FallbackValue=False}">
+            <TextBox Width="340" Text="{Binding ExtraArgs}" PlaceholderText="-crf 12" FontFamily="{StaticResource MonoFont}" />
+          </v:SettingRow>
+          <v:SettingRow Header="Burn the cursor into the video" Description="Leave off to restyle, smooth or hide the cursor while editing">
+            <ToggleSwitch IsChecked="{Binding BurnInCursor}" />
+          </v:SettingRow>
+          <v:SettingRow Header="Hide the yellow capture border" Description="Windows 11 only" IsVisible="{Binding Capabilities.CaptureBorderOption}">
+            <ToggleSwitch IsChecked="{Binding HideCaptureBorder}" />
+          </v:SettingRow>
+        </StackPanel>
+      </Border>
+    </StackPanel>
+  </StackPanel>
+</UserControl>

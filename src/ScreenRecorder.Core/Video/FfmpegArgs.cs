@@ -76,6 +76,38 @@ public static class FfmpegArgs
         return args;
     }
 
+    /// <summary>Arguments for reading a V4L2 camera in a given mode and emitting raw BGRA frames of a fixed size on stdout.</summary>
+    public static List<string> ForV4l2CameraToRaw(string device, CameraMode? mode, int width, int height)
+    {
+        var args = new List<string> { "-hide_banner", "-nostats", "-loglevel", "error", "-fflags", "nobuffer", "-f", "v4l2" };
+        if (mode is not null)
+        {
+            if (V4l2InputFormat(mode.Subtype) is { } f) args.AddRange(["-input_format", f]);
+            args.AddRange(["-video_size", $"{mode.Width}x{mode.Height}", "-framerate", $"{mode.FpsNumerator}/{mode.FpsDenominator}"]);
+        }
+        args.AddRange(["-i", device]);
+        if (mode is null || mode.Width != width || mode.Height != height)
+            args.AddRange(["-vf", $"scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2"]);
+        args.AddRange(["-f", "rawvideo", "-pix_fmt", "bgra", "pipe:1"]);
+        return args;
+    }
+
+    /// <summary>ffmpeg's name for a V4L2 FourCC, or null to let ffmpeg choose.</summary>
+    private static string? V4l2InputFormat(string fourcc) => fourcc.ToUpperInvariant() switch
+    {
+        "MJPG" or "JPEG" => "mjpeg",
+        "H264" => "h264",
+        "HEVC" => "hevc",
+        "YUYV" => "yuyv422",
+        "UYVY" => "uyvy422",
+        "NV12" => "nv12",
+        "YU12" => "yuv420p",
+        "RGB3" => "rgb24",
+        "BGR3" => "bgr24",
+        "GREY" => "gray",
+        _ => null,
+    };
+
     /// <summary>Joins arguments into a Windows command line using the MSVCRT quoting rules.</summary>
     public static string ToCommandLine(IEnumerable<string> args) => string.Join(' ', args.Select(Quote));
 

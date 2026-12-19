@@ -18,7 +18,11 @@ public static class FfmpegLocator
         {
             if (File.Exists(candidate)) return candidate;
         }
-        return FindOnPath(pathVariable);
+        if (FindOnPath(pathVariable) is { } onPath) return onPath;
+        // Apps started from Finder don't get the shell's PATH, so look where Homebrew and MacPorts install.
+        return OperatingSystem.IsMacOS() && pathVariable is null
+            ? new[] { "/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg", "/opt/local/bin/ffmpeg" }.FirstOrDefault(File.Exists)
+            : null;
     }
 
     public static string? FindOnPath(string? pathVariable = null)

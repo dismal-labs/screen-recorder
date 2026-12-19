@@ -2,9 +2,19 @@
   <Folder Name="/src/">
     <Project Path="src/ScreenRecorder.App/ScreenRecorder.App.csproj" />
     <Project Path="src/ScreenRecorder.Core/ScreenRecorder.Core.csproj" />
+    <Project Path="src/ScreenRecorder.Recording/ScreenRecorder.Recording.csproj" />
+    <Project Path="src/ScreenRecorder.Platform.Linux/ScreenRecorder.Platform.Linux.csproj" />
+    <Project Path="src/ScreenRecorder.Platform.MacOS/ScreenRecorder.Platform.MacOS.csproj" />
+    <Project Path="src/ScreenRecorder.Platform.Windows/ScreenRecorder.Platform.Windows.csproj" />
     <Project Path="src/ScreenRecorder.Overlay/ScreenRecorder.Overlay.csproj" />
+    <Project Path="src/ScreenRecorder.UI/ScreenRecorder.UI.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/ScreenRecorder.Core.Tests/ScreenRecorder.Core.Tests.csproj" />
+    <Project Path="tests/ScreenRecorder.Platform.Tests/ScreenRecorder.Platform.Tests.csproj" />
+    <Project Path="tests/ScreenRecorder.UI.Tests/ScreenRecorder.UI.Tests.csproj" />
+  </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/ScreenRecorder.Smoke/ScreenRecorder.Smoke.csproj" />
   </Folder>
 </Solution>

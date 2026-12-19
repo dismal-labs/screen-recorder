@@ -1,27 +1,31 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    The launcher: one executable per OS. net10.0-windows carries the Windows backend (WinRT needs that target);
+    net10.0 carries the Linux and macOS backends and picks one at run time.
+  -->
   <PropertyGroup>
-    <OutputType>WinExe</OutputType>
-    <TargetFramework>net10.0-windows10.0.22621.0</TargetFramework>
-    <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
-    <UseWindowsForms>true</UseWindowsForms>
+    <TargetFrameworks>net10.0;net10.0-windows10.0.22621.0</TargetFrameworks>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <OutputType>WinExe</OutputType>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <RootNamespace>ScreenRecorder.App</RootNamespace>
     <AssemblyName>ScreenRecorder</AssemblyName>
-    <ApplicationManifest>app.manifest</ApplicationManifest>
-    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
-    <!-- WinForms + WinRT interop are not trim-safe -->
+    <!-- WinRT interop and the XAML bindings are not trim-safe -->
     <PublishTrimmed>false</PublishTrimmed>
+    <!-- Skia, HarfBuzz and ANGLE are native libraries: keep them inside the single file -->
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+  </PropertyGroup>
+  <PropertyGroup Condition="$(TargetFramework.Contains('-windows'))">
+    <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="NAudio.Wasapi" Version="2.2.1" />
-    <PackageReference Include="Vortice.Direct3D11" Version="3.9.0" />
-    <PackageReference Include="Vortice.MediaFoundation" Version="3.9.0" />
+    <PackageReference Include="Avalonia.Desktop" Version="12.2.2" />
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="..\ScreenRecorder.Core\ScreenRecorder.Core.csproj" />
+    <ProjectReference Include="..\ScreenRecorder.UI\ScreenRecorder.UI.csproj" />
   </ItemGroup>
+  <Import Project="..\PlatformBackends.props" />
 </Project>

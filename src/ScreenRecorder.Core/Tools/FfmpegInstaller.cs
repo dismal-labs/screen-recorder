@@ -1,12 +1,16 @@
+using System.Diagnostics;
 using System.IO.Compression;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text.RegularExpressions;
+using ScreenRecorder.Core.Video;
 
 namespace ScreenRecorder.Core.Tools;
 
 /// <summary>
-/// Downloads a Windows ffmpeg build on demand (on the user's machine), verifies its SHA-256 against the
-/// checksum the build site publishes, and installs ffmpeg.exe + ffprobe.exe into a per-user folder.
+/// Downloads an ffmpeg build on demand (on the user's machine), verifies its SHA-256 against the
+/// checksum the build site publishes, and installs ffmpeg + ffprobe into a per-user folder. Windows and Linux
+/// only: there's no macOS build with published checksums, so Homebrew is suggested there.
 /// ffmpeg isn't redistributed with the app; it comes straight from the official build sites.
 /// </summary>
 public static partial class FfmpegInstaller
@@ -18,6 +22,30 @@ public static partial class FfmpegInstaller
     /// </summary>
     public sealed record Source(string Name, string ZipUrl, string ChecksumUrl, string ZipFileName, string? GitHubRepo = null);
 
+    /// <summary>Whether <see cref="InstallAsync"/> has a build for this OS and CPU.</summary>
+    public static bool IsSupported => SourcesFor(CurrentPlatform, RuntimeInformation.OSArchitecture).Count > 0;
+
+    /// <summary>How to install ffmpeg by hand on this OS.</summary>
+    public static string ManualInstallHint =>
+        OperatingSystem.IsWindows() ? "open a terminal and run  winget install Gyan.FFmpeg"
+        : OperatingSystem.IsMacOS() ? "install Homebrew (https://brew.sh) and run  brew install ffmpeg"
+        : "use your package manager, e.g.  sudo apt install ffmpeg";
+
+    private static DesktopPlatform CurrentPlatform => EncoderPreset.CurrentPlatform;
+
+    public static IReadOnlyList<Source> SourcesFor(DesktopPlatform platform, Architecture arch) => (platform, arch) switch
+    {
+        (DesktopPlatform.Windows, _) => Sources,
+        (DesktopPlatform.Linux, Architecture.X64) => [Btbn("ffmpeg-master-latest-linux64-gpl.tar.xz")],
+        (DesktopPlatform.Linux, Architecture.Arm64) => [Btbn("ffmpeg-master-latest-linuxarm64-gpl.tar.xz")],
+        _ => [],
+    };
+
+    private static Source Btbn(string file) => new("BtbN on GitHub (GPL build)",
+        "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/" + file,
+        "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/checksums.sha256", file);
+
+    /// <summary>The Windows sources.</summary>
     public static readonly IReadOnlyList<Source> Sources =
     [
         new("GitHub (gyan.dev builds)", "", "", @"^ffmpeg-[\d.]+-essentials_build\.zip$", GitHubRepo: "GyanD/codexffmpeg"),
@@ -25,10 +53,7 @@ public static partial class FfmpegInstaller
             "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip",
             "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip.sha256",
             "ffmpeg-release-essentials.zip"),
-        new("BtbN on GitHub (GPL build)",
-            "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip",
-            "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/checksums.sha256",
-            "ffmpeg-master-latest-win64-gpl.zip"),
+        Btbn("ffmpeg-master-latest-win64-gpl.zip"),
     ];
 
     public static string DefaultInstallDir => Path.Combine(
@@ -57,6 +82,7 @@ public static partial class FfmpegInstaller
     public static string ExtractTools(string zipPath, string destDir)
     {
         Directory.CreateDirectory(destDir);
+        if (zipPath.EndsWith(".tar.xz", StringComparison.OrdinalIgnoreCase)) return ExtractTar(zipPath, destDir);
         string? ffmpeg = null;
         using var zip = ZipFile.OpenRead(zipPath);
         foreach (var entry in zip.Entries)
@@ -73,12 +99,41 @@ public static partial class FfmpegInstaller
         return ffmpeg ?? throw new InvalidDataException("The download did not contain bin/ffmpeg.exe.");
     }
 
+    /// <summary>Linux builds: .NET can't read xz, so the system's tar unpacks into a scratch folder first.</summary>
+    private static string ExtractTar(string archive, string destDir)
+    {
+        var scratch = Directory.CreateDirectory(Path.Combine(destDir, $".extract-{Guid.NewGuid():N}")).FullName;
+        try
+        {
+            var psi = new ProcessStartInfo("tar") { UseShellExecute = false, RedirectStandardError = true };
+            foreach (var a in new[] { "-xJf", archive, "-C", scratch, "--no-same-owner" }) psi.ArgumentList.Add(a);
+            using var p = Process.Start(psi) ?? throw new InvalidOperationException("Could not start tar.");
+            var err = p.StandardError.ReadToEnd();
+            p.WaitForExit();
+            if (p.ExitCode != 0) throw new InvalidDataException($"tar could not unpack the download (is xz installed?): {err.Trim()}");
+            string? ffmpeg = null;
+            foreach (var tool in new[] { "ffprobe", "ffmpeg" })
+            {
+                var found = Directory.EnumerateFiles(scratch, tool, SearchOption.AllDirectories)
+                    .FirstOrDefault(f => Path.GetFileName(Path.GetDirectoryName(f)) == "bin" && new FileInfo(f).LinkTarget is null);
+                if (found is null) continue;
+                var target = Path.Combine(destDir, tool);
+                if (!OperatingSystem.IsWindows())
+                    File.SetUnixFileMode(found, (UnixFileMode)0b111_101_101); // 755
+                File.Move(found, target, overwrite: true);
+                if (tool == "ffmpeg") ffmpeg = target;
+            }
+            return ffmpeg ?? throw new InvalidDataException("The download did not contain bin/ffmpeg.");
+        }
+        finally { try { Directory.Delete(scratch, recursive: true); } catch (IOException) { } }
+    }
+
     /// <summary>No bytes for this long during the download counts as a stall and moves on to the next source.</summary>
     public static TimeSpan StallTimeout { get; set; } = TimeSpan.FromSeconds(45);
 
     /// <summary>
     /// Tries each source in turn. <paramref name="progress"/> reports (bytes downloaded, total bytes or null, source
-    /// name); <paramref name="status"/> reports each step in words. Returns the installed ffmpeg.exe path.
+    /// name); <paramref name="status"/> reports each step in words. Returns the installed ffmpeg path.
     /// </summary>
     public static async Task<string> InstallAsync(HttpClient http, string? installDir = null,
         IProgress<(long Done, long? Total, string Source)>? progress = null, CancellationToken ct = default,
@@ -86,9 +141,10 @@ public static partial class FfmpegInstaller
     {
         installDir ??= DefaultInstallDir;
         var errors = new List<string>();
-        foreach (var src in sources ?? Sources)
+        foreach (var src in sources ?? SourcesFor(CurrentPlatform, RuntimeInformation.OSArchitecture))
         {
-            var tmpZip = Path.Combine(Path.GetTempPath(), $"screenrecorder-ffmpeg-{Guid.NewGuid():N}.zip");
+            var tmpZip = Path.Combine(Path.GetTempPath(), $"screenrecorder-ffmpeg-{Guid.NewGuid():N}" +
+                (src.ZipFileName.EndsWith(".tar.xz", StringComparison.OrdinalIgnoreCase) ? ".tar.xz" : ".zip"));
             try
             {
                 string zipUrl, expected;
@@ -149,7 +205,7 @@ public static partial class FfmpegInstaller
                         throw new InvalidDataException($"checksum mismatch (expected {expected[..12]}…, got {actual[..12]}…)");
                     status?.Report("Checksum OK");
                 }
-                status?.Report($"Extracting ffmpeg.exe and ffprobe.exe to {installDir}");
+                status?.Report($"Extracting ffmpeg and ffprobe to {installDir}");
                 var exe = await Task.Run(() => ExtractTools(tmpZip, installDir), ct).ConfigureAwait(false);
                 status?.Report("Installed " + exe);
                 return exe;
@@ -167,7 +223,9 @@ public static partial class FfmpegInstaller
                 try { File.Delete(tmpZip); } catch (IOException) { } catch (UnauthorizedAccessException) { }
             }
         }
-        throw new InvalidOperationException("Could not download ffmpeg:\n" + string.Join("\n", errors));
+        throw new InvalidOperationException(errors.Count == 0
+            ? "There is no ffmpeg download for this system; " + ManualInstallHint + "."
+            : "Could not download ffmpeg:\n" + string.Join("\n", errors));
     }
 
     private static async Task<string> GetTextAsync(HttpClient http, string url, CancellationToken ct)
