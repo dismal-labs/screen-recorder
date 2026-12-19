@@ -44,7 +44,7 @@ Each video track has its own frame rate (e.g. screen at 60 fps, webcam at 30 fps
 
 ## Using it
 
-1. Run ScreenRecorder.
+1. Run ScreenRecorder. It opens on an overview of the current setup, which links to each settings page and lists anything that would stop a recording.
 2. **Screen video**: pick *Full screen* (monitor), *Window* (browsers are listed first) or *Region* (**Select…** to drag a rectangle, or type X/Y/W/H in physical pixels; in points on macOS). Then choose the frame rate and encoder.
 3. **Cameras**: tick one or more. Select a camera to pick its mode (size, fps and pixel format as reported by the driver; *Auto* picks the best one for the output size/fps), its output size, fps and encoder. If the delivered size differs from the output size the image is scaled to fit (letterboxed).
 4. **Audio**: tick any output devices (system audio) and any microphones. Each becomes its own WAV.

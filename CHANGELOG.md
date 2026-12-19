@@ -5,7 +5,7 @@ Versions follow [semantic versioning](https://semver.org). The number is set in 
 ## Unreleased
 
 - Runs on Linux (X11 and Wayland) and has a macOS version (not yet tested on a Mac), next to Windows.
-- New user interface, the same on every system.
+- New user interface, the same on every system, with an overview of the setup as its first page.
 - Cameras are placed as a circle in the corner of `timeline.otio` for DaVinci Resolve; change it under *Output*.
 
 ## 0.2.0
