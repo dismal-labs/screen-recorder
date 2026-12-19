@@ -1,0 +1,30 @@
+ScreenRecorder - getting started on Windows 10 (2004+) / 11
+============================================================
+
+1. Unzip this folder somewhere permanent, e.g. C:\Tools\ScreenRecorder
+   (Tip: before unzipping, right-click the .zip > Properties > tick "Unblock" > OK.)
+
+2. ffmpeg (used for video encoding and cameras): nothing to do in advance.
+   On first start the app offers "Download ffmpeg" - click Yes. It downloads the
+   official build (~90 MB), checks its checksum and installs it for the app only.
+   (Prefer to manage it yourself? winget install Gyan.FFmpeg, or put ffmpeg.exe
+   next to ScreenRecorder.exe.)
+
+3. SMALL download only: install the .NET 10 Desktop Runtime once:
+       winget install Microsoft.DotNet.DesktopRuntime.10
+   (The STANDALONE download already includes it.)
+
+4. Double-click ScreenRecorder.exe.
+   Windows may say "Windows protected your PC" because the app isn't code-signed:
+   click "More info" > "Run anyway".
+
+5. Pick what to record, choose "Cursor: Not in video" or "In the video",
+   then press Start (or Ctrl+Alt+R from anywhere). Recordings go to
+   Videos\ScreenRecorder\<date-time>\ by default.
+
+DaVinci Resolve cursor plugin (optional)
+   In the resolve folder, right-click install.ps1 > "Run with PowerShell"
+   (or: powershell -ExecutionPolicy Bypass -File resolve\install.ps1), then restart Resolve.
+   See resolve\README.md.
+
+Full documentation: README.md

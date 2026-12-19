@@ -14,7 +14,7 @@ const string Usage = """
       --no-held            don't draw the disc while a button is held
       --left-color <hex>   ARGB/RGB click colour for left button (default FFB300)
       --right-color <hex>  click colour for right button (default 2F8CFF)
-      --ffmpeg <path>      ffmpeg executable (default: ffmpeg on PATH)
+      --ffmpeg <path>      ffmpeg executable (default: next to this tool, the recorder's download, then PATH)
       --preview <seconds>  write cursor-preview.png of one frame (over a checkerboard) instead of a video
     """;
 
@@ -23,7 +23,11 @@ if (args.Length == 0 || args.Contains("-h") || args.Contains("--help")) { Consol
 var folder = args[0];
 var options = new CursorOverlayOptions { Scale = 0 }; // 0 = automatic
 var codec = OverlayCodec.ProRes4444;
-var ffmpeg = "ffmpeg";
+var ffmpeg = new[]
+{
+    Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsWindows() ? "ffmpeg.exe" : "ffmpeg"),
+    ScreenRecorder.Core.Tools.FfmpegInstaller.InstalledFfmpeg(),
+}.FirstOrDefault(File.Exists) ?? "ffmpeg";
 double? preview = null;
 try
 {

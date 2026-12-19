@@ -4,7 +4,7 @@ namespace ScreenRecorder.App.Capture;
 
 public static class FfmpegTools
 {
-    /// <summary>Finds ffmpeg.exe: explicit setting, next to the app, then PATH.</summary>
+    /// <summary>Finds ffmpeg.exe: explicit setting, next to the app, the app's own download, then PATH.</summary>
     public static string? Locate(string? configured)
     {
         if (!string.IsNullOrWhiteSpace(configured) && File.Exists(configured)) return configured;
@@ -12,6 +12,8 @@ public static class FfmpegTools
         if (File.Exists(local)) return local;
         var local2 = Path.Combine(AppContext.BaseDirectory, "ffmpeg", "bin", "ffmpeg.exe");
         if (File.Exists(local2)) return local2;
+        var downloaded = ScreenRecorder.Core.Tools.FfmpegInstaller.InstalledFfmpeg();   // %LOCALAPPDATA%\ScreenRecorder\ffmpeg
+        if (File.Exists(downloaded)) return downloaded;
         foreach (var dir in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator))
         {
             try

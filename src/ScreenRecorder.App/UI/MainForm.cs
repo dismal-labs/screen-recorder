@@ -1,3 +1,4 @@
+using ScreenRecorder.Core.Tools;
 using System.Diagnostics;
 using System.Globalization;
 using NAudio.CoreAudioApi;
@@ -86,6 +87,8 @@ public sealed class MainForm : Form
     private readonly TextBox _txtProject = new() { Width = 200, PlaceholderText = "optional" };
     private readonly TextBox _txtFfmpeg = new() { Width = 300, PlaceholderText = "auto-detect (app folder or PATH)" };
     private readonly Label _lblFfmpeg = new() { AutoSize = true };
+    private readonly Button _btnGetFfmpeg = new() { Text = "Download ffmpeg (≈90 MB, one time)", AutoSize = true, Visible = false };
+    private bool _offeredFfmpeg;
     private readonly CheckBox _chkOtio = new() { Text = "Write OpenTimelineIO timeline (timeline.otio)", AutoSize = true };
     private readonly CheckBox _chkExclude = new() { Text = "Hide this window from recordings", AutoSize = true };
 
@@ -194,11 +197,13 @@ public sealed class MainForm : Form
             using var d = new OpenFileDialog { Filter = "ffmpeg.exe|ffmpeg.exe|Executables|*.exe" };
             if (d.ShowDialog(this) == DialogResult.OK) { _txtFfmpeg.Text = d.FileName; _ = DetectFfmpegAsync(); }
         };
+        _btnGetFfmpeg.Click += async (_, _) => await DownloadFfmpegAsync();
         var output = Group("Output",
             Row(L("Folder"), _txtFolder, btnBrowse, btnOpen),
             Row(L("Project"), _txtProject),
             Row(L("ffmpeg"), _txtFfmpeg, btnFfmpeg),
             _lblFfmpeg,
+            _btnGetFfmpeg,
             _chkOtio,
             _chkExclude,
             _btnRenderOverlay);
@@ -270,7 +275,46 @@ public sealed class MainForm : Form
         ApplyCaptureExclusion();
         Log("Ready. Ctrl+Alt+R starts/stops recording from anywhere.");
         await DetectFfmpegAsync();
+        if (_ffmpeg is null && !_offeredFfmpeg)
+        {
+            _offeredFfmpeg = true;
+            var answer = MessageBox.Show(this,
+                "ScreenRecorder uses ffmpeg to encode video and to read cameras, and it isn't installed.\n\n" +
+                "Download it now? (about 90 MB from gyan.dev, the official Windows build site; the file is checked " +
+                "against the site's published SHA-256 and installed just for this app in\n" +
+                FfmpegInstaller.DefaultInstallDir + ")\n\n" +
+                "Choose No to install it yourself (winget install Gyan.FFmpeg) or set its path under Output.",
+                "ffmpeg needed", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+            if (answer == DialogResult.Yes) await DownloadFfmpegAsync();
+        }
         if (_ffmpeg is not null) await RefreshCamerasAsync();
+    }
+
+    private async Task DownloadFfmpegAsync()
+    {
+        _btnGetFfmpeg.Enabled = false;
+        _lblFfmpeg.ForeColor = SystemColors.ControlText;
+        try
+        {
+            using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(30) };
+            http.DefaultRequestHeaders.UserAgent.ParseAdd("ScreenRecorder/1.0");
+            var progress = new Progress<(long Done, long? Total, string Source)>(p =>
+                _lblFfmpeg.Text = p.Total is > 0
+                    ? $"Downloading ffmpeg from {p.Source}: {p.Done * 100 / p.Total.Value}%  ({p.Done / 1048576} of {p.Total.Value / 1048576} MB)"
+                    : $"Downloading ffmpeg from {p.Source}: {p.Done / 1048576} MB");
+            _lblFfmpeg.Text = "Downloading ffmpeg…";
+            var path = await FfmpegInstaller.InstallAsync(http, progress: progress);
+            Log($"ffmpeg installed: {path}");
+            await DetectFfmpegAsync();
+            if (_ffmpeg is not null) await RefreshCamerasAsync();
+        }
+        catch (Exception ex)
+        {
+            _lblFfmpeg.ForeColor = Color.Firebrick;
+            _lblFfmpeg.Text = "ffmpeg download failed – see the log. You can install it with:  winget install Gyan.FFmpeg";
+            Log(ex.Message);
+        }
+        finally { _btnGetFfmpeg.Enabled = true; }
     }
 
     protected override void OnHandleCreated(EventArgs e)
@@ -353,7 +397,7 @@ public sealed class MainForm : Form
 
     private async Task RefreshCamerasAsync()
     {
-        if (_ffmpeg is null) { _lblCamera.Text = "ffmpeg is required for cameras."; return; }
+        if (_ffmpeg is null) { _lblCamera.Text = "Cameras need ffmpeg – use 'Download ffmpeg' under Output."; return; }
         _btnRefreshCameras.Enabled = false;
         _lblCamera.Text = "Looking for cameras…";
         try
@@ -469,12 +513,14 @@ public sealed class MainForm : Form
         if (_ffmpeg is null)
         {
             _lblFfmpeg.ForeColor = Color.Firebrick;
-            _lblFfmpeg.Text = "ffmpeg.exe not found – run:  winget install Gyan.FFmpeg   (or set the path)";
+            _lblFfmpeg.Text = "ffmpeg not found – it's needed for video and cameras. Download it below, or set its path.";
+            _btnGetFfmpeg.Visible = true;
             return;
         }
         try
         {
             var v = await FfmpegTools.VersionAsync(_ffmpeg);
+            _btnGetFfmpeg.Visible = false;
             _lblFfmpeg.ForeColor = Color.DarkGreen;
             _lblFfmpeg.Text = $"ffmpeg {v}  ({_ffmpeg})";
         }
@@ -615,7 +661,7 @@ public sealed class MainForm : Form
         CollectSettings();
         var errors = _settings.Validate();
         if ((_settings.Screen.Enabled || _settings.Cameras.Count > 0) && _ffmpeg is null)
-            errors.Add("ffmpeg.exe is required for video tracks (winget install Gyan.FFmpeg).");
+            errors.Add("ffmpeg is required for video tracks – click 'Download ffmpeg' under Output.");
         ScreenTarget? target = null;
         try { target = BuildTarget(); }
         catch (InvalidOperationException ex) { errors.Add(ex.Message); }
