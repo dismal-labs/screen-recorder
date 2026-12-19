@@ -1,0 +1,90 @@
+using ScreenRecorder.Core.Audio;
+using ScreenRecorder.Core.Timing;
+
+namespace ScreenRecorder.Recording;
+
+/// <summary>
+/// Records one audio device into its own Broadcast WAV. Packets carry the master-clock time of their first
+/// sample, and the <see cref="AudioAligner"/> keeps sample N at exactly T0 + N/sampleRate.
+/// </summary>
+public sealed class AudioTrackRecorder : IDisposable
+{
+    private readonly IAudioCapture _capture;
+    private readonly SessionClock _clock;
+    private readonly AudioAlignerOptions _alignerOptions;
+    private volatile AudioAligner? _aligner;
+    private BwfWavWriter? _writer;
+    private string? _writeError;
+    private bool _disposed;
+
+    public string Id { get; }
+    public string DeviceName { get; }
+    public bool Loopback { get; }
+    public int SampleRate => _capture.SampleRate;
+    public int Channels => _capture.Channels;
+    public string? Error => _capture.Error ?? _writeError;
+    public string? FilePath { get; private set; }
+    public long DiscontinuityPackets => _capture.DiscontinuityPackets;
+    public long TimestampErrors => _capture.TimestampErrors;
+    public AudioAlignerStats? Stats => _aligner?.Stats;
+
+    public AudioTrackRecorder(string id, string deviceName, bool loopback, IAudioCapture capture, SessionClock clock, AudioAlignerOptions alignerOptions)
+    {
+        Id = id;
+        DeviceName = deviceName;
+        Loopback = loopback;
+        _capture = capture;
+        _clock = clock;
+        _alignerOptions = alignerOptions;
+    }
+
+    /// <summary>Opens the device and starts capturing (data is discarded until <see cref="Begin"/>).</summary>
+    public bool Arm(TimeSpan timeout)
+    {
+        _capture.Start(OnPacket, timeout);
+        return Error is null && SampleRate > 0;
+    }
+
+    /// <summary>Creates the output file; packets from T0 onward are written.</summary>
+    public void Begin(string path, OutputSampleFormat format, BwfMetadata meta)
+    {
+        FilePath = path;
+        _writer = new BwfWavWriter(path, SampleRate, Channels, format, meta);
+        _aligner = new AudioAligner(_clock, SampleRate, Channels, _writer, _alignerOptions);
+    }
+
+    private void OnPacket(ReadOnlySpan<float> interleaved, long firstFrameTicks)
+    {
+        if (_writeError is not null) return;
+        try { _aligner?.Push(interleaved, firstFrameTicks); }
+        catch (Exception ex) { _writeError = $"Writing the audio of '{DeviceName}' failed: {ex.Message}"; }
+    }
+
+    /// <summary>Waits until audio past the stop time was captured, then pads/trims and closes the file.</summary>
+    public void Finish()
+    {
+        if (_clock.StopTicks is { } stop)
+        {
+            // Packets arrive after the audio was played; a quarter second covers the capture latency.
+            var remaining = (double)(stop + _clock.Frequency / 4 - _clock.Clock.Now) / _clock.Frequency;
+            if (remaining > 0) Thread.Sleep(TimeSpan.FromSeconds(Math.Min(remaining, 5)));
+        }
+        _capture.Stop();
+        try
+        {
+            _aligner?.Finish();
+            _writer?.Dispose();
+        }
+        catch (Exception ex) { _writeError ??= $"Finishing the audio of '{DeviceName}' failed: {ex.Message}"; }
+        _writer = null;
+    }
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        _capture.Stop();
+        _capture.Dispose();
+        try { _writer?.Dispose(); } catch (IOException) { }
+    }
+}

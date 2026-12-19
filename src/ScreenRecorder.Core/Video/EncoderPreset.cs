@@ -3,8 +3,8 @@ namespace ScreenRecorder.Core.Video;
 /// <summary>Which encoder implementation a preset uses.</summary>
 public enum EncoderBackend
 {
-    /// <summary>Built in: Windows Media Foundation encoder MFT (GPU if available) + the managed MOV muxer.</summary>
-    MediaFoundation,
+    /// <summary>Built in: the OS's encoder (Media Foundation on Windows, VideoToolbox on macOS) + the managed MOV muxer.</summary>
+    Native,
     /// <summary>Built in: managed PNG-in-MOV (lossless), no external tools.</summary>
     PngMov,
     /// <summary>External ffmpeg process (optional download).</summary>
@@ -12,6 +12,15 @@ public enum EncoderBackend
 }
 
 public enum BuiltInCodec { H264, Hevc }
+
+[Flags]
+public enum DesktopPlatform
+{
+    Windows = 1,
+    Linux = 2,
+    MacOS = 4,
+    All = Windows | Linux | MacOS,
+}
 
 /// <summary>
 /// An encoder configuration. Built-in presets need nothing installed; ffmpeg presets need ffmpeg.
@@ -27,9 +36,10 @@ public sealed record EncoderPreset(
     EncoderBackend Backend = EncoderBackend.Ffmpeg,
     BuiltInCodec Codec = BuiltInCodec.H264,
     bool AllowHardware = true,
-    // Media Foundation quality-VBR level (0–100) and bits per pixel for the target bitrate.
+    // Native-encoder quality level (0–100) and bits per pixel for the target bitrate.
     int Quality = 0,
-    double BitsPerPixel = 0)
+    double BitsPerPixel = 0,
+    DesktopPlatform Platforms = DesktopPlatform.All)
 {
     public bool RequiresFfmpeg => Backend == EncoderBackend.Ffmpeg;
     public bool IsBuiltIn => !RequiresFfmpeg;
@@ -43,13 +53,19 @@ public sealed record EncoderPreset(
         // ── built in (no ffmpeg) ──
         new("mf-h264", "H.264 – built-in (GPU if available, high quality)", "mov", [], true,
             "Windows' own H.264 encoder (NVIDIA/Intel/AMD hardware via Media Foundation, else the Microsoft software encoder). 1 s GOP, High profile, no B-frames.",
-            EncoderBackend.MediaFoundation, BuiltInCodec.H264, AllowHardware: true, Quality: 85, BitsPerPixel: 0.15),
+            EncoderBackend.Native, BuiltInCodec.H264, AllowHardware: true, Quality: 85, BitsPerPixel: 0.15, Platforms: DesktopPlatform.Windows),
         new("mf-h264-sw", "H.264 – built-in software (Microsoft encoder)", "mov", [], true,
             "Always uses the Microsoft software encoder. Use if the GPU encoder misbehaves.",
-            EncoderBackend.MediaFoundation, BuiltInCodec.H264, AllowHardware: false, Quality: 85, BitsPerPixel: 0.15),
+            EncoderBackend.Native, BuiltInCodec.H264, AllowHardware: false, Quality: 85, BitsPerPixel: 0.15, Platforms: DesktopPlatform.Windows),
         new("mf-hevc", "HEVC – built-in (GPU encoder required)", "mov", [], true,
             "Smaller files than H.264 at the same quality. Needs a GPU with an HEVC encoder (or the HEVC Video Extensions).",
-            EncoderBackend.MediaFoundation, BuiltInCodec.Hevc, AllowHardware: true, Quality: 85, BitsPerPixel: 0.10),
+            EncoderBackend.Native, BuiltInCodec.Hevc, AllowHardware: true, Quality: 85, BitsPerPixel: 0.10, Platforms: DesktopPlatform.Windows),
+        new("vt-h264", "H.264 – built-in (hardware, high quality)", "mov", [], true,
+            "Apple's VideoToolbox H.264 encoder. 1 s GOP, High profile, no B-frames.",
+            EncoderBackend.Native, BuiltInCodec.H264, AllowHardware: true, Quality: 80, BitsPerPixel: 0.15, Platforms: DesktopPlatform.MacOS),
+        new("vt-hevc", "HEVC – built-in (hardware)", "mov", [], true,
+            "Apple's VideoToolbox HEVC encoder. Smaller files than H.264 at the same quality.",
+            EncoderBackend.Native, BuiltInCodec.Hevc, AllowHardware: true, Quality: 80, BitsPerPixel: 0.10, Platforms: DesktopPlatform.MacOS),
         new("png", "PNG lossless RGB – built-in (large, CPU heavy)", "mov", [], false,
             "Bit-exact lossless, every frame a keyframe. Files are large and it needs several CPU cores at 1080p60.",
             EncoderBackend.PngMov),
@@ -60,16 +76,16 @@ public sealed record EncoderPreset(
             true, "Universal. Good default for most editors."),
         new("nvenc-h264", "H.264 – NVIDIA NVENC", "mov",
             ["-c:v", "h264_nvenc", "-preset", "p5", "-tune", "hq", "-rc", "vbr", "-cq", "18", "-b:v", "0", "-g", "{gop}", "-bf", "0", "-pix_fmt", "yuv420p"],
-            true, "GPU encode; lowest CPU load. Requires an NVIDIA GPU."),
+            true, "GPU encode; lowest CPU load. Requires an NVIDIA GPU.", Platforms: DesktopPlatform.Windows | DesktopPlatform.Linux),
         new("nvenc-hevc", "HEVC – NVIDIA NVENC", "mov",
             ["-c:v", "hevc_nvenc", "-preset", "p5", "-tune", "hq", "-rc", "vbr", "-cq", "20", "-b:v", "0", "-g", "{gop}", "-tag:v", "hvc1", "-pix_fmt", "yuv420p"],
-            true, "Smaller files than H.264. Requires an NVIDIA GPU."),
+            true, "Smaller files than H.264. Requires an NVIDIA GPU.", Platforms: DesktopPlatform.Windows | DesktopPlatform.Linux),
         new("qsv-h264", "H.264 – Intel Quick Sync", "mov",
             ["-c:v", "h264_qsv", "-preset", "medium", "-global_quality", "20", "-g", "{gop}", "-bf", "0", "-pix_fmt", "nv12"],
-            true, "GPU encode on Intel integrated graphics."),
+            true, "GPU encode on Intel integrated graphics.", Platforms: DesktopPlatform.Windows | DesktopPlatform.Linux),
         new("amf-h264", "H.264 – AMD AMF", "mov",
             ["-c:v", "h264_amf", "-quality", "quality", "-rc", "cqp", "-qp_i", "18", "-qp_p", "18", "-g", "{gop}", "-bf", "0", "-pix_fmt", "yuv420p"],
-            true, "GPU encode on AMD graphics."),
+            true, "GPU encode on AMD graphics.", Platforms: DesktopPlatform.Windows),
         new("prores-hq", "ProRes 422 HQ (intra-frame, large)", "mov",
             ["-c:v", "prores_ks", "-profile:v", "3", "-vendor", "apl0", "-pix_fmt", "yuv422p10le"],
             true, "Every frame is a keyframe: smoothest scrubbing in editors. ~10x the size of H.264."),
@@ -81,12 +97,34 @@ public sealed record EncoderPreset(
             false, "Mathematically lossless. Timecode stored as a tag, not a tmcd track."),
     ];
 
-    public static EncoderPreset Default => All[0];
+    public static DesktopPlatform CurrentPlatform { get; } =
+        OperatingSystem.IsWindows() ? DesktopPlatform.Windows : OperatingSystem.IsMacOS() ? DesktopPlatform.MacOS : DesktopPlatform.Linux;
 
-    public static EncoderPreset ById(string? id) => All.FirstOrDefault(p => p.Id == id) ?? Default;
+    public static IReadOnlyList<EncoderPreset> For(DesktopPlatform platform) => All.Where(p => (p.Platforms & platform) != 0).ToList();
+
+    /// <summary>The presets that can work on this OS.</summary>
+    public static IReadOnlyList<EncoderPreset> Available { get; } = For(CurrentPlatform);
 
     /// <summary>
-    /// Target bitrate for the Media Foundation encoders (used directly by CBR/VBR-only hardware encoders and
+    /// The default for an OS: its own H.264 encoder. Linux has none, so x264 through ffmpeg, or lossless PNG
+    /// when ffmpeg isn't installed.
+    /// </summary>
+    public static EncoderPreset DefaultFor(DesktopPlatform platform, bool ffmpegAvailable = true) => platform switch
+    {
+        DesktopPlatform.Windows => Find("mf-h264"),
+        DesktopPlatform.MacOS => Find("vt-h264"),
+        _ => Find(ffmpegAvailable ? "x264" : "png"),
+    };
+
+    private static EncoderPreset Find(string id) => All.First(p => p.Id == id);
+
+    public static EncoderPreset Default => DefaultFor(CurrentPlatform);
+
+    /// <summary>The preset with this id, or this OS's default if it's unknown or belongs to another OS.</summary>
+    public static EncoderPreset ById(string? id) => Available.FirstOrDefault(p => p.Id == id) ?? Default;
+
+    /// <summary>
+    /// Target bitrate for the native encoders (used directly by CBR/VBR-only hardware encoders and
     /// as the cap/average for quality mode): bits-per-pixel × pixels × fps, clamped to 4–200 Mbit/s.
     /// </summary>
     public long BitrateFor(int width, int height, double fps)

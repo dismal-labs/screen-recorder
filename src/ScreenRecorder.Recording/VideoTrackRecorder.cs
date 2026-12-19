@@ -1,22 +1,21 @@
-using ScreenRecorder.App.Capture;
-using ScreenRecorder.App.Native;
 using ScreenRecorder.Core.Timing;
 using ScreenRecorder.Core.Video;
 
-namespace ScreenRecorder.App.Recording;
+namespace ScreenRecorder.Recording;
 
 /// <summary>
 /// Constant-frame-rate pacer + encoder for one video track. Frame N is emitted for master-clock time
 /// T0 + N/fps using the source's most recent frame, so the file's timeline is locked to the session clock
 /// regardless of how irregularly the source delivers frames (static screens, 144 Hz monitors, webcams
 /// dropping frames, encoder stalls). The track ends exactly at the session stop time. The encoder is an
-/// <see cref="IVideoFrameSink"/>: built in (Media Foundation H.264/HEVC, PNG) or an ffmpeg process.
+/// <see cref="IVideoFrameSink"/>: built in (the OS's H.264/HEVC encoder, PNG) or an ffmpeg process.
 /// </summary>
 public sealed class VideoTrackRecorder : IDisposable
 {
     private readonly IFrameSource _source;
     private readonly SessionClock _clock;
     private readonly RawVideoEncodeJob _job;
+    private readonly IPlatformBackend _platform;
     private readonly string? _ffmpeg;
     private readonly Action<string> _log;
     private IVideoFrameSink? _sink;
@@ -34,15 +33,16 @@ public sealed class VideoTrackRecorder : IDisposable
     /// <summary>Frames emitted late as catch-up after the pacer/encoder stalled.</summary>
     public long LateFrames { get; private set; }
     public string? Error => _error ?? _sink?.Error;
-    /// <summary>The encoder that actually runs (which Media Foundation MFT, PNG, or ffmpeg).</summary>
+    /// <summary>The encoder that actually runs (which OS encoder, PNG, or ffmpeg).</summary>
     public string? EncoderDescription => _sink?.Description;
 
-    public VideoTrackRecorder(string id, IFrameSource source, SessionClock clock, RawVideoEncodeJob job, string? ffmpeg, Action<string> log)
+    public VideoTrackRecorder(string id, IFrameSource source, SessionClock clock, RawVideoEncodeJob job, IPlatformBackend platform, string? ffmpeg, Action<string> log)
     {
         Id = id;
         _source = source;
         _clock = clock;
         _job = job;
+        _platform = platform;
         _ffmpeg = ffmpeg;
         _log = log;
     }
@@ -50,7 +50,7 @@ public sealed class VideoTrackRecorder : IDisposable
     /// <summary>Creates and opens the encoder. Throws if it can't be used (e.g. no encoder for this size).</summary>
     public void StartEncoder()
     {
-        _sink = VideoSinks.Create(_job, _ffmpeg, _log);
+        _sink = VideoSinks.Create(_job, _platform, _ffmpeg, _log);
         try { _sink.Start(); }
         catch
         {
@@ -63,13 +63,12 @@ public sealed class VideoTrackRecorder : IDisposable
 
     public void StartPacer()
     {
-        _thread = new Thread(Run) { IsBackground = true, Name = $"Video pacer {Id}" };
+        _thread = new Thread(Run) { IsBackground = true, Name = $"Video pacer {Id}", Priority = ThreadPriority.Highest };
         _thread.Start();
     }
 
     private void Run()
     {
-        NativeMethods.SetThreadPriority(NativeMethods.GetCurrentThread(), NativeMethods.THREAD_PRIORITY_HIGHEST);
         var freq = _clock.Frequency;
         var rate = _job.Rate;
         var buffer = new byte[_job.Width * _job.Height * 4];

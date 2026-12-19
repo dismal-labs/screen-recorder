@@ -13,7 +13,7 @@ public sealed class ScreenSettings
     public CaptureSourceKind Source { get; set; } = CaptureSourceKind.Monitor;
     /// <summary>Monitor device name (e.g. \\.\DISPLAY1) for Monitor capture.</summary>
     public string? MonitorDevice { get; set; }
-    /// <summary>Region in virtual-screen physical pixels.</summary>
+    /// <summary>Region in desktop coordinates (physical pixels; points on macOS).</summary>
     public int RegionX { get; set; }
     public int RegionY { get; set; }
     public int RegionWidth { get; set; } = 1280;
@@ -30,7 +30,7 @@ public sealed class CameraSettings
 {
     /// <summary>Friendly name (shown in the UI, used in the file name).</summary>
     public string DeviceName { get; set; } = "";
-    /// <summary>Media Foundation symbolic link that identifies the device (stable across name clashes).</summary>
+    /// <summary>Device id: Media Foundation symbolic link, V4L2 /dev path or AVFoundation unique id.</summary>
     public string? SymbolicLink { get; set; }
     public int Width { get; set; } = 1280;
     public int Height { get; set; } = 720;
@@ -81,8 +81,16 @@ public sealed class MouseSettings
 
 public sealed class RecordingSettings
 {
-    public string OutputFolder { get; set; } =
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "ScreenRecorder");
+    public string OutputFolder { get; set; } = Path.Combine(VideosFolder(), "ScreenRecorder");
+
+    private static string VideosFolder()
+    {
+        var videos = Environment.GetFolderPath(Environment.SpecialFolder.MyVideos);
+        if (videos.Length > 0) return videos;
+        // Linux without an XDG videos directory.
+        return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Videos");
+    }
+
     public string FfmpegPath { get; set; } = "";
     public string Project { get; set; } = "";
     public ScreenSettings Screen { get; set; } = new();

@@ -42,6 +42,24 @@ public class MouseTrackWriterTests
     }
 }
 
+public class ScaledMouseTrackTests
+{
+    [Fact]
+    public void DesktopPointsAreScaledToVideoPixels()
+    {
+        var clock = new SessionClock(new FakeClock());
+        clock.SetOrigin(0, DateTime.UtcNow);
+        var sw = new StringWriter();
+        // Retina display: 100x50 points recorded as 200x100 pixels.
+        var w = new MouseTrackWriter(sw, clock, FrameRate.Fps60, default, () => new RectI(10, 20, 100, 50), 200, 100);
+        w.Write(new MouseEvent(0, MouseEventKind.Sample, 60.5, 30.5));
+        w.Write(new MouseEvent(0, MouseEventKind.Sample, 110, 30));
+        var rows = sw.ToString().Split(Environment.NewLine);
+        Assert.Equal(["60", "30", "101", "21", "0.505000", "0.210000", "1"], rows[1].Split(',')[6..13]);
+        Assert.Equal("0", rows[2].Split(',')[12]); // right edge is outside
+    }
+}
+
 public class DshowParserTests
 {
     private const string NewStyle = """
@@ -250,6 +268,5 @@ public class EncoderPresetTests
         var a = FfmpegArgs.ForRawBgraEncode(new RawVideoEncodeJob(1920, 1080, FrameRate.Fps60, EncoderPreset.ById("prores-4444"),
             default, DateTime.UtcNow, "s", "s.mov"));
         Assert.Equal("yuv444p10le", a[a.IndexOf("-pix_fmt", a.IndexOf("-c:v")) + 1]);
-        Assert.Equal("mf-h264", EncoderPreset.Default.Id); // built-in H.264 is the default since ffmpeg became optional
     }
 }

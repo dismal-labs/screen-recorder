@@ -93,7 +93,7 @@ public sealed class SessionManifest
         public int Width { get; set; }
         public int Height { get; set; }
         public string Note { get; set; } = "";
-        /// <summary>Windows display scaling of the captured monitor (1.5 = 150%), used to size a rendered cursor.</summary>
+        /// <summary>Display scaling of the captured monitor (1.5 = 150%), used to size a rendered cursor.</summary>
         public double? DisplayScale { get; set; }
     }
 

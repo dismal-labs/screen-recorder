@@ -1,3 +1,4 @@
+using ScreenRecorder.Core.Video;
 using System.IO.Compression;
 using System.Net;
 using System.Security.Cryptography;
@@ -9,6 +10,36 @@ public class FfmpegInstallerTests
 {
     private const string HashA = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     private const string HashB = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+
+    [Fact]
+    public void ExtractsLinuxTarball()
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        var dir = Directory.CreateTempSubdirectory("sr-tar").FullName;
+        try
+        {
+            var bin = Directory.CreateDirectory(Path.Combine(dir, "in", "ffmpeg-n8-linux64-gpl", "bin")).FullName;
+            File.WriteAllText(Path.Combine(bin, "ffmpeg"), "FFMPEG");
+            File.WriteAllText(Path.Combine(bin, "ffprobe"), "FFPROBE");
+            var archive = Path.Combine(dir, "x.tar.xz");
+            using (var p = System.Diagnostics.Process.Start("tar", ["-cJf", archive, "-C", Path.Combine(dir, "in"), "."])) { p!.WaitForExit(); Assert.Equal(0, p.ExitCode); }
+            var dest = Path.Combine(dir, "out");
+            var exe = FfmpegInstaller.ExtractTools(archive, dest);
+            Assert.Equal(Path.Combine(dest, "ffmpeg"), exe);
+            Assert.Equal("FFMPEG", File.ReadAllText(exe));
+            Assert.True(File.GetUnixFileMode(exe).HasFlag(UnixFileMode.UserExecute));
+            Assert.Equal(2, Directory.GetFileSystemEntries(dest).Length); // the scratch folder is gone
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void EveryPlatformHasASourceOrAHint()
+    {
+        Assert.NotEmpty(FfmpegInstaller.SourcesFor(DesktopPlatform.Linux, System.Runtime.InteropServices.Architecture.X64));
+        Assert.Empty(FfmpegInstaller.SourcesFor(DesktopPlatform.MacOS, System.Runtime.InteropServices.Architecture.Arm64));
+        Assert.Same(FfmpegInstaller.Sources, FfmpegInstaller.SourcesFor(DesktopPlatform.Windows, System.Runtime.InteropServices.Architecture.X64));
+    }
 
     [Fact]
     public void ParsesChecksumFormats()

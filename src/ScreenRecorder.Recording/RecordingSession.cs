@@ -1,19 +1,13 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Reflection;
-using ScreenRecorder.App.Audio;
-using ScreenRecorder.App.Capture;
-using ScreenRecorder.App.Input;
 using ScreenRecorder.Core.Audio;
 using ScreenRecorder.Core.Mouse;
 using ScreenRecorder.Core.Session;
 using ScreenRecorder.Core.Timing;
 using ScreenRecorder.Core.Video;
 
-namespace ScreenRecorder.App.Recording;
-
-/// <summary>What to capture for the screen track, resolved from live handles chosen in the UI.</summary>
-public sealed record ScreenTarget(CaptureSourceKind Kind, MonitorTarget? Monitor, WindowTarget? Window, RectI? Region);
+namespace ScreenRecorder.Recording;
 
 /// <summary>
 /// Orchestrates one take. Sequence:
@@ -24,8 +18,9 @@ public sealed record ScreenTarget(CaptureSourceKind Kind, MonitorTarget? Monitor
 ///    track is timestamped on the same clock;
 /// 5. on stop, a single stop instant is shared by all tracks so they end together.
 /// </summary>
-public sealed class RecordingSession : IDisposable
+public sealed class RecordingSession : IRecordingSession
 {
+    private readonly IPlatformBackend _platform;
     private readonly RecordingSettings _s;
     private readonly ScreenTarget? _target;
     private readonly string? _ffmpeg; // optional: only the ffmpeg encoder presets use it
@@ -37,17 +32,21 @@ public sealed class RecordingSession : IDisposable
     private MouseRecorder? _mouse;
     private VideoTrackRecorder? _screen;
     private RectI _screenArea;
-    private Func<RectI>? _screenAreaProvider;
+    private IScreenSource? _screenSource;
+    private IDisposable? _timerResolution;
     private double _originSeconds;
-    private bool _started, _stopped, _timerResolutionRaised;
+    private volatile bool _started, _stopped, _disposed;
+    // Replaced as a whole once the tracks exist, so Status() can be polled from the UI thread at any time.
+    private volatile IReadOnlyList<Func<TrackStatus>> _status = [];
 
     public SessionClock Clock { get; } = new(StopwatchClock.Instance);
     public string Folder { get; }
     public FrameRate MasterRate { get; }
     public Timecode MasterStart { get; private set; }
 
-    public RecordingSession(RecordingSettings settings, ScreenTarget? target, string? ffmpeg, Action<string> log)
+    public RecordingSession(IPlatformBackend platform, RecordingSettings settings, ScreenTarget? target, string? ffmpeg, Action<string> log)
     {
+        _platform = platform;
         _s = settings;
         _target = target;
         _ffmpeg = ffmpeg;
@@ -62,7 +61,7 @@ public sealed class RecordingSession : IDisposable
     {
         Directory.CreateDirectory(Folder);
         // 1 ms scheduler resolution so frame pacers and the mouse sampler wake on time (default is ~15.6 ms).
-        _timerResolutionRaised = Native.NativeMethods.timeBeginPeriod(1) == 0;
+        _timerResolution = _platform.RaiseTimerResolution();
         try
         {
             await Task.Run(() => Arm(ct), ct);
@@ -85,70 +84,27 @@ public sealed class RecordingSession : IDisposable
         if (_s.Screen.Enabled)
         {
             if (_target is null) throw new InvalidOperationException("No screen capture target selected.");
-            if (!WgcFrameSource.IsSupported) throw new PlatformNotSupportedException("Windows.Graphics.Capture is not supported (requires Windows 10 1903+).");
             var rate = FrameRate.Parse(_s.Screen.FrameRate);
-            WgcFrameSource src;
-            switch (_target.Kind)
-            {
-                case CaptureSourceKind.Monitor:
-                {
-                    var m = _target.Monitor ?? throw new InvalidOperationException("No monitor selected.");
-                    var item = WinRtInterop.CreateItemForMonitor(m.Handle);
-                    var (w, h) = CaptureGeometry.EvenSize(item.Size.Width, item.Size.Height);
-                    src = new WgcFrameSource(item, w, h, null, _s.Screen.CaptureCursor, _s.Screen.HideCaptureBorder);
-                    _screenArea = m.Bounds with { Width = w, Height = h };
-                    _screenAreaProvider = () => _screenArea;
-                    break;
-                }
-                case CaptureSourceKind.Window:
-                {
-                    var win = _target.Window ?? throw new InvalidOperationException("No window selected.");
-                    var item = WinRtInterop.CreateItemForWindow(win.Handle);
-                    var (w, h) = CaptureGeometry.EvenSize(item.Size.Width, item.Size.Height);
-                    src = new WgcFrameSource(item, w, h, null, _s.Screen.CaptureCursor, _s.Screen.HideCaptureBorder);
-                    var initial = CaptureTargets.WindowBounds(win.Handle) ?? new RectI(0, 0, w, h);
-                    _screenArea = initial with { Width = w, Height = h };
-                    var last = _screenArea;
-                    _screenAreaProvider = () =>
-                    {
-                        if (CaptureTargets.WindowBounds(win.Handle) is { } b) last = b with { Width = w, Height = h };
-                        return last;
-                    };
-                    break;
-                }
-                default:
-                {
-                    var region = _target.Region ?? throw new InvalidOperationException("No region selected.");
-                    var monitors = CaptureTargets.Monitors();
-                    int idx = CaptureGeometry.BestMonitorIndex(region, monitors.Select(m => m.Bounds).ToList());
-                    if (idx < 0) throw new InvalidOperationException("The selected region is not on any monitor.");
-                    var mon = monitors[idx];
-                    var clamped = CaptureGeometry.ClampRegionToMonitor(region, mon.Bounds)!.Value;
-                    if (clamped != region)
-                        _warnings.Add($"Region {region} was clipped to {clamped} (regions must lie on a single monitor; sizes must be even).");
-                    var item = WinRtInterop.CreateItemForMonitor(mon.Handle);
-                    var crop = new RectI(clamped.X - mon.Bounds.X, clamped.Y - mon.Bounds.Y, clamped.Width, clamped.Height);
-                    src = new WgcFrameSource(item, clamped.Width, clamped.Height, crop, _s.Screen.CaptureCursor, _s.Screen.HideCaptureBorder);
-                    _screenArea = clamped;
-                    _screenAreaProvider = () => _screenArea;
-                    break;
-                }
-            }
+            var src = _platform.OpenScreen(new ScreenCaptureRequest(_target, rate, _s.Screen.CaptureCursor, _s.Screen.HideCaptureBorder,
+                _s.ExcludeRecorderWindowFromCapture, _log), ct);
+            _screenSource = src;
+            _warnings.AddRange(src.Warnings);
             src.Closed += () => _log("Captured window closed; the screen track will hold its last frame.");
-            src.Start();
+            StartSource(src);
+            _screenArea = src.CurrentArea();
             var preset = EncoderPreset.ById(_s.Screen.EncoderPreset);
             _screen = new VideoTrackRecorder("screen", src, Clock,
                 new RawVideoEncodeJob(src.Width, src.Height, rate, preset, default, default, "Screen",
                     Path.Combine(Folder, $"screen.{preset.Container}"), _s.Screen.ExtraFfmpegArgs),
-                _ffmpeg, _log);
+                _platform, _ffmpeg, _log);
             _video.Add(_screen);
             _log($"Screen: {_target.Kind} {src.Width}x{src.Height} @ {rate} fps ({preset.DisplayName})");
         }
         ct.ThrowIfCancellationRequested();
 
-        // Cameras (Media Foundation)
+        // Cameras
         int ci = 1;
-        List<MediaFoundation.CameraDevice>? devices = null;
+        IReadOnlyList<CameraDevice>? devices = null;
         foreach (var cam in _s.Cameras)
         {
             var rate = FrameRate.Parse(cam.FrameRate);
@@ -156,18 +112,18 @@ public sealed class RecordingSession : IDisposable
             if (string.IsNullOrEmpty(link))
             {
                 // Settings from older versions only know the device name.
-                devices ??= MediaFoundation.MfCameras.List();
-                link = devices.FirstOrDefault(d => d.Name == cam.DeviceName)?.SymbolicLink
+                devices ??= _platform.Cameras();
+                link = devices.FirstOrDefault(d => d.Name == cam.DeviceName)?.Id
                        ?? throw new InvalidOperationException($"Camera '{cam.DeviceName}' was not found. Refresh the camera list.");
             }
-            var src = new MediaFoundation.MfCameraFrameSource(cam.DeviceName, link, cam.Width, cam.Height, rate, cam.ModeKey, _log);
-            src.Start();
+            var src = _platform.OpenCamera(new CameraRequest(cam.DeviceName, link, cam.Width, cam.Height, rate, cam.ModeKey, _log));
+            StartSource(src);
             var preset = EncoderPreset.ById(cam.EncoderPreset);
             var file = $"camera-{ci}_{FileNames.Sanitize(cam.DeviceName)}.{preset.Container}";
             var rec = new VideoTrackRecorder($"camera-{ci}", src, Clock,
                 new RawVideoEncodeJob(cam.Width, cam.Height, rate, preset, default, default, cam.DeviceName,
                     Path.Combine(Folder, file)),
-                _ffmpeg, _log);
+                _platform, _ffmpeg, _log);
             _video.Add(rec);
             _cameraTracks.Add((rec, cam));
             _log($"Camera {ci}: {cam.DeviceName} {cam.Width}x{cam.Height} @ {rate} fps");
@@ -175,23 +131,24 @@ public sealed class RecordingSession : IDisposable
         }
         ct.ThrowIfCancellationRequested();
 
-        // Built-in encoders: open each Media Foundation encoder once now (this MTA thread-pool thread), so an
+        // Native encoders: open each one once now (on Windows this is an MTA thread-pool thread), so an
         // unsupported size/codec fails Start with a clear message and the real encoders start quickly at T0.
-        foreach (var v in _video.Where(v => v.Job.Preset.Backend == EncoderBackend.MediaFoundation))
+        foreach (var v in _video.Where(v => v.Job.Preset.Backend == EncoderBackend.Native))
         {
             var j = v.Job;
-            var name = MediaFoundation.MfEncoderSink.Probe(
+            var name = _platform.ProbeNativeEncoder(
                 new MovOutputJob(j.Width, j.Height, j.Rate, j.StartTimecode, DateTime.UtcNow, j.Title, j.OutputPath), j.Preset, _log);
             _log($"{v.Id}: {name}");
         }
         ct.ThrowIfCancellationRequested();
 
-        // Audio: arm all devices in parallel (each opens on its own MTA thread)
+        // Audio: arm all devices in parallel (each opens on its own thread)
         var alignerOptions = new AudioAlignerOptions { LatencyCompensationSeconds = _s.Audio.LatencyCompensationMs / 1000.0 };
         int ai = 1;
         foreach (var d in _s.Audio.Devices)
         {
-            _audio.Add(new AudioTrackRecorder($"audio-{ai++}", d.DeviceId, d.Name, d.Loopback, _s.Audio.KeepAliveLoopback, Clock, alignerOptions, _log));
+            _audio.Add(new AudioTrackRecorder($"audio-{ai++}", d.Name, d.Loopback,
+                _platform.OpenAudio(new AudioRequest(d.DeviceId, d.Name, d.Loopback, _s.Audio.KeepAliveLoopback, _log)), Clock, alignerOptions));
         }
         Parallel.ForEach(_audio, a => a.Arm(TimeSpan.FromSeconds(5)));
         foreach (var a in _audio.Where(a => a.Error is not null || a.SampleRate == 0).ToList())
@@ -238,7 +195,7 @@ public sealed class RecordingSession : IDisposable
                 CreationUtc = t0Utc,
                 Title = string.IsNullOrEmpty(_s.Project) ? v.Job.Title : $"{_s.Project} – {v.Job.Title}",
             };
-            var replacement = new VideoTrackRecorder(v.Id, v.Source, Clock, job, _ffmpeg, _log);
+            var replacement = new VideoTrackRecorder(v.Id, v.Source, Clock, job, _platform, _ffmpeg, _log);
             _video[i] = replacement;
             if (v == _screen) _screen = replacement;
             for (int c = 0; c < _cameraTracks.Count; c++)
@@ -257,7 +214,7 @@ public sealed class RecordingSession : IDisposable
                 OriginatorReference = Path.GetFileName(Folder),
                 OriginationLocal = t0Local,
                 TimeReferenceSamples = (long)Math.Round(_originSeconds * a.SampleRate),
-                CodingHistory = $"A=PCM,F={a.SampleRate},W={SampleFormats.BytesPerSample(_s.Audio.SampleFormat) * 8},T=ScreenRecorder WASAPI {(a.Loopback ? "loopback" : "capture")}\r\n",
+                CodingHistory = $"A=PCM,F={a.SampleRate},W={SampleFormats.BytesPerSample(_s.Audio.SampleFormat) * 8},T=ScreenRecorder {_platform.Capabilities.AudioApi} {(a.Loopback ? "loopback" : "capture")}\r\n",
                 Project = _s.Project,
                 Scene = Path.GetFileName(Folder),
                 TrackName = a.DeviceName,
@@ -273,28 +230,43 @@ public sealed class RecordingSession : IDisposable
         if (_s.Mouse.Enabled && _screen is not null)
         {
             var writer = new MouseTrackWriter(new StreamWriter(Path.Combine(Folder, "mouse.csv")), Clock, _screen.Rate,
-                _screen.Job.StartTimecode, _screenAreaProvider!, _screen.Job.Width, _screen.Job.Height);
-            _mouse = new MouseRecorder(Clock, _s.Mouse.SampleRateHz, _s.Mouse.RecordRawMoves);
+                _screen.Job.StartTimecode, _screenSource!.CurrentArea, _screen.Job.Width, _screen.Job.Height);
+            _mouse = new MouseRecorder(Clock, _platform.CreateMouseSource(_screenSource!), _s.Mouse.SampleRateHz, _s.Mouse.RecordRawMoves);
             _mouse.Start(writer);
             if (_mouse.Error is not null) _warnings.Add(_mouse.Error);
         }
 
         foreach (var v in _video) v.StartPacer();
+        _status = BuildStatus();
     }
 
-    public string StatusLine()
+    public RecordingStatus Status()
     {
-        if (!_started || !Clock.IsStarted) return "Starting…";
+        var tracks = _status.Select(t => t()).ToList();
+        if (_stopped)
+            return new RecordingStatus(RecordingPhase.Stopping, 0, TimeSpan.FromSeconds(Clock.DurationTicks is { } d ? (double)d / Clock.Frequency : 0), null, tracks);
+        if (!_started || !Clock.IsStarted) return new RecordingStatus(RecordingPhase.Arming, 0, TimeSpan.Zero, null, tracks);
         var now = Clock.Clock.Now;
-        if (now < Clock.T0) return $"Starting in {(double)(Clock.T0 - now) / Clock.Frequency:0.0} s…";
+        if (now < Clock.T0)
+            return new RecordingStatus(RecordingPhase.Countdown, (double)(Clock.T0 - now) / Clock.Frequency, TimeSpan.Zero, null, tracks);
         var tc = Timecode.FromFrameCount(MasterStart.ToFrameCount(MasterRate.TimecodeBase) +
                                          MasterRate.FrameIndexAt(now - Clock.T0, Clock.Frequency), MasterRate.TimecodeBase, MasterStart.DropFrame);
-        var parts = new List<string> { $"● REC {TimeSpan.FromSeconds(Clock.ToSeconds(now)):hh\\:mm\\:ss}  TC {tc}" };
+        return new RecordingStatus(RecordingPhase.Recording, 0, TimeSpan.FromSeconds(Clock.ToSeconds(now)), tc.ToString(), tracks);
+    }
+
+    private IReadOnlyList<Func<TrackStatus>> BuildStatus()
+    {
+        var list = new List<Func<TrackStatus>>();
         foreach (var v in _video)
-            parts.Add($"{v.Id}: {v.FramesWritten} fr" + (v.LateFrames > 0 ? $" ({v.LateFrames} late)" : "") + (v.Error is null ? "" : " ⚠"));
-        if (_audio.Count > 0) parts.Add($"audio: {_audio.Count} track(s)");
-        if (_mouse is not null) parts.Add($"mouse: {_mouse.Rows} rows");
-        return string.Join("   ", parts);
+        {
+            var name = v == _screen ? "Screen" : _cameraTracks.FirstOrDefault(c => c.Rec == v).Cam?.DeviceName ?? v.Id;
+            list.Add(() => new TrackStatus(v.Id, TrackKind.Video, name, v.FramesWritten, v.LateFrames, v.Error ?? v.Source.Error));
+        }
+        foreach (var a in _audio)
+            list.Add(() => new TrackStatus(a.Id, TrackKind.Audio, a.DeviceName, a.Stats?.FramesWritten ?? 0, 0, a.Error));
+        if (_mouse is { } m)
+            list.Add(() => new TrackStatus("mouse", TrackKind.Mouse, "Mouse", m.Rows, 0, m.Error));
+        return list;
     }
 
     public async Task<SessionManifest> StopAsync(IProgress<string>? progress = null)
@@ -339,6 +311,7 @@ public sealed class RecordingSession : IDisposable
             DurationSeconds = durationSeconds,
             Clock =
             {
+                Source = _platform.Capabilities.ClockSource,
                 Frequency = Clock.Frequency,
                 T0Ticks = Clock.T0,
                 StopTicks = Clock.StopTicks!.Value,
@@ -368,7 +341,7 @@ public sealed class RecordingSession : IDisposable
                 Role = isScreen ? "screen" : "camera",
                 File = Path.GetFileName(v.Job.OutputPath),
                 Name = isScreen ? $"Screen ({_target?.Kind})" : cam?.DeviceName ?? v.Id,
-                Source = isScreen ? DescribeTarget() : (v.Source as MediaFoundation.MfCameraFrameSource)?.ModeDescription is { } mode ? $"{cam?.DeviceName} ({mode})" : cam?.DeviceName,
+                Source = isScreen ? DescribeTarget() : (v.Source as ICameraSource)?.ModeDescription is { } mode ? $"{cam?.DeviceName} ({mode})" : cam?.DeviceName,
                 StartTimecode = v.Job.StartTimecode.ToString(),
                 DurationSeconds = (double)v.FramesWritten * v.Rate.Denominator / v.Rate.Numerator,
                 FrameRate = v.Rate.ToFfmpeg(),
@@ -387,10 +360,12 @@ public sealed class RecordingSession : IDisposable
                 t.CaptureArea = new SessionManifest.CaptureAreaInfo
                 {
                     X = _screenArea.X, Y = _screenArea.Y, Width = _screenArea.Width, Height = _screenArea.Height,
-                    DisplayScale = Native.NativeMethods.DisplayScaleAt(_screenArea.X + _screenArea.Width / 2, _screenArea.Y + _screenArea.Height / 2),
+                    DisplayScale = _screenSource!.DisplayScale,
                     Note = _target?.Kind == CaptureSourceKind.Window
-                        ? "Initial window bounds in virtual-screen pixels; the window may move. mouse.csv video_x/y are relative to the window at each instant."
-                        : "Virtual-screen pixels (physical, per-monitor DPI aware).",
+                        ? "Initial window bounds in desktop coordinates; the window may move. mouse.csv video_x/y are relative to the window at each instant."
+                        : _platform.Capabilities.RegionInPixels
+                            ? "Virtual-screen pixels (physical, per-monitor DPI aware)."
+                            : "Desktop coordinates in points; multiply by displayScale for pixels.",
                 };
             }
             if (v.LateFrames > 0)
@@ -460,13 +435,14 @@ public sealed class RecordingSession : IDisposable
         return m;
     }
 
-    private string DescribeTarget() => _target?.Kind switch
+    private string DescribeTarget() => _screenSource?.Description ?? "";
+
+    /// <summary>Starts a source that isn't owned by a track yet, so it's released if it fails.</summary>
+    private static void StartSource(IFrameSource source)
     {
-        CaptureSourceKind.Monitor => _target.Monitor?.DeviceName ?? "",
-        CaptureSourceKind.Window => $"{_target.Window?.Title} ({_target.Window?.ProcessName})",
-        CaptureSourceKind.Region => $"Region {_screenArea}",
-        _ => "",
-    };
+        try { source.Start(); }
+        catch { source.Dispose(); throw; }
+    }
 
     public void Abort()
     {
@@ -479,7 +455,9 @@ public sealed class RecordingSession : IDisposable
 
     public void Dispose()
     {
-        if (_timerResolutionRaised) { Native.NativeMethods.timeEndPeriod(1); _timerResolutionRaised = false; }
+        if (_disposed) return;
+        _disposed = true;
+        _timerResolution?.Dispose();
         if (!_stopped) Abort();
         foreach (var a in _audio) a.Dispose();
         _mouse?.Dispose();

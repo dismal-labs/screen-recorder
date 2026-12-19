@@ -8,8 +8,11 @@ public enum MouseEventKind { Sample, Move, Down, Up, Wheel, HWheel }
 
 public enum MouseButton { None, Left, Right, Middle, X1, X2 }
 
-/// <summary>A mouse event in virtual-screen physical pixels, timestamped with the master clock.</summary>
-public readonly record struct MouseEvent(long Ticks, MouseEventKind Kind, int X, int Y, MouseButton Button = MouseButton.None, int WheelDelta = 0);
+/// <summary>
+/// A mouse event in desktop coordinates (physical pixels on Windows/X11, points on macOS, which can be
+/// fractional), timestamped with the master clock.
+/// </summary>
+public readonly record struct MouseEvent(long Ticks, MouseEventKind Kind, double X, double Y, MouseButton Button = MouseButton.None, int WheelDelta = 0);
 
 public readonly record struct RectI(int X, int Y, int Width, int Height)
 {
@@ -75,8 +78,11 @@ public sealed class MouseTrackWriter : IDisposable
         var frame = _videoRate.FrameIndexAt(elapsed, _clock.Frequency);
         var tc = Timecode.FromFrameCount(_tcStartFrames + frame, _tcBase, _dropFrame);
         var area = _captureArea();
-        int vx = e.X - area.X, vy = e.Y - area.Y;
-        bool inside = vx >= 0 && vy >= 0 && vx < _videoWidth && vy < _videoHeight && area.Contains(e.X, e.Y);
+        // Desktop units can differ from video pixels (macOS points, scaled Wayland outputs).
+        double px = (e.X - area.X) * (area.Width > 0 ? (double)_videoWidth / area.Width : 1);
+        double py = (e.Y - area.Y) * (area.Height > 0 ? (double)_videoHeight / area.Height : 1);
+        int vx = (int)Math.Floor(px + 1e-6), vy = (int)Math.Floor(py + 1e-6);
+        bool inside = vx >= 0 && vy >= 0 && vx < _videoWidth && vy < _videoHeight;
 
         var sb = new StringBuilder(128);
         var ci = CultureInfo.InvariantCulture;
@@ -86,8 +92,8 @@ public sealed class MouseTrackWriter : IDisposable
           .Append(KindName(e.Kind)).Append(',')
           .Append(e.Button == MouseButton.None ? "" : e.Button.ToString().ToLowerInvariant()).Append(',')
           .Append(e.WheelDelta.ToString(ci)).Append(',')
-          .Append(e.X.ToString(ci)).Append(',')
-          .Append(e.Y.ToString(ci)).Append(',')
+          .Append(Math.Floor(e.X).ToString("0", ci)).Append(',')
+          .Append(Math.Floor(e.Y).ToString("0", ci)).Append(',')
           .Append(vx.ToString(ci)).Append(',')
           .Append(vy.ToString(ci)).Append(',')
           .Append(((double)vx / _videoWidth).ToString("0.000000", ci)).Append(',')

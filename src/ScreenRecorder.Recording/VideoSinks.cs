@@ -1,18 +1,17 @@
-using ScreenRecorder.App.Capture;
-using ScreenRecorder.App.MediaFoundation;
 using ScreenRecorder.Core.Video;
+using ScreenRecorder.Recording.Ffmpeg;
 
-namespace ScreenRecorder.App.Recording;
+namespace ScreenRecorder.Recording;
 
 /// <summary>Creates the encoder for a video track from its preset.</summary>
 public static class VideoSinks
 {
-    public static IVideoFrameSink Create(RawVideoEncodeJob job, string? ffmpeg, Action<string> log)
+    public static IVideoFrameSink Create(RawVideoEncodeJob job, IPlatformBackend platform, string? ffmpeg, Action<string> log)
     {
         var mov = new MovOutputJob(job.Width, job.Height, job.Rate, job.StartTimecode, job.CreationUtc, job.Title, job.OutputPath);
         return job.Preset.Backend switch
         {
-            EncoderBackend.MediaFoundation => new MfEncoderSink(mov, job.Preset, log),
+            EncoderBackend.Native => platform.CreateNativeEncoder(mov, job.Preset, log),
             EncoderBackend.PngMov => new PngMovFrameSink(mov, alpha: false),
             _ => new FfmpegFrameSink(ffmpeg ?? throw new InvalidOperationException(
                 $"The encoder preset '{job.Preset.DisplayName}' needs ffmpeg, which isn't installed. Pick a built-in encoder or download ffmpeg."), job, log),
