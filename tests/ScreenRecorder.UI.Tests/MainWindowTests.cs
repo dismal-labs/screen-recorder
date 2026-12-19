@@ -94,6 +94,20 @@ public class MainWindowTests : UiTest
     });
 
     [Fact]
+    public Task TheLogShowsTheStartOfLongLinesAndTheNewestLine() => Run(async w =>
+    {
+        var vm = w.ViewModel;
+        vm.StartStopCommand.Execute(null);
+        await Until(() => vm.IsRecording);
+        for (var i = 0; i < 60; i++) vm.Activity.Log($"ffmpeg {i} " + string.Join(" ", Enumerable.Repeat("-option value", 40)));
+        var scroll = w.GetVisualDescendants().OfType<LogView>().Single(l => l.IsEffectivelyVisible).GetVisualDescendants().OfType<ScrollViewer>().First();
+        await Until(() => scroll.Offset.Y > 0 && scroll.Offset.Y >= scroll.Extent.Height - scroll.Viewport.Height - 1);
+        Assert.Equal(0, scroll.Offset.X);
+        vm.StartStopCommand.Execute(null);
+        await Until(() => vm.IsIdle);
+    });
+
+    [Fact]
     public Task HotkeyStartsAndStops() => Run(async w =>
     {
         var vm = w.ViewModel;
