@@ -21,7 +21,7 @@ public sealed record CameraMode(string Subtype, int Width, int Height, int FpsNu
 
 public static class CameraModes
 {
-    private static readonly string[] Uncompressed = ["NV12", "YUY2", "YUYV", "UYVY", "I420", "IYUV", "YV12", "RGB24", "RGB32", "ARGB32", "RGB565", "RGB555", "NV21", "Y800", "L8"];
+    private static readonly string[] Uncompressed = ["NV12", "YUY2", "YUYV", "UYVY", "I420", "IYUV", "YV12", "RGB24", "RGB32", "ARGB32", "RGB565", "RGB555", "NV21", "Y800", "L8", "YU12", "RGB3", "BGR3", "GREY"];
 
     public static bool IsCompressed(string subtype) => Array.IndexOf(Uncompressed, subtype.ToUpperInvariant()) < 0;
 
@@ -63,7 +63,7 @@ public static class CameraModes
     private static int Rank(CameraMode m) => m.Subtype.ToUpperInvariant() switch
     {
         "NV12" => 0,
-        "YUY2" or "YUYV" or "UYVY" or "I420" or "IYUV" or "YV12" => 1,
+        "YUY2" or "YUYV" or "UYVY" or "I420" or "IYUV" or "YV12" or "YU12" => 1,
         "RGB32" or "ARGB32" or "RGB24" => 2,
         "MJPG" => 3,
         _ when !m.IsCompressed => 2,

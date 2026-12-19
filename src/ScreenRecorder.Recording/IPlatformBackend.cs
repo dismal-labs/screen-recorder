@@ -151,5 +151,5 @@ public sealed record CameraDevice(string Name, string Id)
 }
 
 public sealed record ScreenCaptureRequest(ScreenTarget Target, FrameRate Rate, bool CaptureCursor, bool HideBorder, bool ExcludeOwnWindows, Action<string> Log);
-public sealed record CameraRequest(string Name, string Id, int Width, int Height, FrameRate Rate, string? ModeKey, Action<string> Log);
+public sealed record CameraRequest(string Name, string Id, int Width, int Height, FrameRate Rate, string? ModeKey, string? Ffmpeg, Action<string> Log);
 public sealed record AudioRequest(string Id, string Name, bool Loopback, bool KeepAlive, Action<string> Log);

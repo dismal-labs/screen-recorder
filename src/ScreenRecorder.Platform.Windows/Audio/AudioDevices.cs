@@ -1,11 +1,7 @@
 using NAudio.CoreAudioApi;
+using ScreenRecorder.Recording;
 
-namespace ScreenRecorder.App.Audio;
-
-public sealed record AudioEndpoint(string Id, string Name, bool IsRender, bool IsDefault)
-{
-    public override string ToString() => IsDefault ? $"{Name}  (default)" : Name;
-}
+namespace ScreenRecorder.Platform.Windows.Audio;
 
 public static class AudioDevices
 {

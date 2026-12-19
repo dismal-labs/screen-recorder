@@ -1,9 +1,9 @@
 using System.Runtime.InteropServices;
 using Windows.Graphics.Capture;
 using Windows.Graphics.DirectX.Direct3D11;
-using ScreenRecorder.App.Native;
+using ScreenRecorder.Platform.Windows.Native;
 
-namespace ScreenRecorder.App.Capture;
+namespace ScreenRecorder.Platform.Windows.Capture;
 
 /// <summary>Raw COM/WinRT interop for Windows.Graphics.Capture and Direct3D surface access.</summary>
 internal static unsafe class WinRtInterop

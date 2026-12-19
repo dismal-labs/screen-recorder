@@ -4,7 +4,7 @@ using ScreenRecorder.Core.Mov;
 using ScreenRecorder.Core.Video;
 using Vortice.MediaFoundation;
 
-namespace ScreenRecorder.App.MediaFoundation;
+namespace ScreenRecorder.Platform.Windows.MediaFoundation;
 
 /// <summary>
 /// H.264 / HEVC encoding with a Media Foundation encoder MFT (hardware first, then the Microsoft software
@@ -40,7 +40,7 @@ public sealed unsafe class MfEncoderSink : ThreadedFrameSink
     public MfEncoderSink(MovOutputJob job, EncoderPreset preset, Action<string> log)
         : base(job.Width, job.Height, poolSize: 4, $"MF encoder {Path.GetFileName(job.OutputPath)}")
     {
-        if (preset.Backend != EncoderBackend.MediaFoundation) throw new ArgumentException("Not a Media Foundation preset.", nameof(preset));
+        if (preset.Backend != EncoderBackend.Native) throw new ArgumentException("Not a native-encoder preset.", nameof(preset));
         _job = job;
         _preset = preset;
         _log = log;

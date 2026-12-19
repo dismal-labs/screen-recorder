@@ -1,16 +1,10 @@
 using SharpGen.Runtime;
-using ScreenRecorder.App.Capture;
+using ScreenRecorder.Recording;
 using ScreenRecorder.Core.Timing;
 using ScreenRecorder.Core.Video;
 using Vortice.MediaFoundation;
 
-namespace ScreenRecorder.App.MediaFoundation;
-
-/// <summary>A video capture device found by Media Foundation.</summary>
-public sealed record CameraDevice(string Name, string SymbolicLink)
-{
-    public override string ToString() => Name;
-}
+namespace ScreenRecorder.Platform.Windows.MediaFoundation;
 
 /// <summary>Camera enumeration and mode listing through Media Foundation (no ffmpeg / DirectShow).</summary>
 public static class MfCameras
@@ -34,14 +28,7 @@ public static class MfCameras
             catch (SharpGenException) { continue; }
             if (link.Length > 0) result.Add(new CameraDevice(name, link));
         }
-        // Make identical names distinguishable ("USB Camera", "USB Camera (2)").
-        foreach (var group in result.GroupBy(c => c.Name).Where(g => g.Count() > 1).ToList())
-        {
-            int i = 1;
-            foreach (var c in group.Skip(1).ToList())
-                result[result.IndexOf(c)] = c with { Name = $"{c.Name} ({++i})" };
-        }
-        return result;
+        return CameraDevice.Distinguish(result);
     }
 
     internal static IMFMediaSource OpenSource(string symbolicLink)
@@ -95,7 +82,7 @@ public static class MfCameras
 /// memory), and a reader thread keeps the most recent frame. If the delivered size differs from the
 /// track size the frame is scaled to fit (letterboxed). Timing comes from the session pacer, not the camera.
 /// </summary>
-public sealed unsafe class MfCameraFrameSource : IFrameSource
+public sealed unsafe class MfCameraFrameSource : ICameraSource
 {
     private readonly string _name;
     private readonly string _link;

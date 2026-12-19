@@ -116,7 +116,7 @@ public sealed class RecordingSession : IRecordingSession
                 link = devices.FirstOrDefault(d => d.Name == cam.DeviceName)?.Id
                        ?? throw new InvalidOperationException($"Camera '{cam.DeviceName}' was not found. Refresh the camera list.");
             }
-            var src = _platform.OpenCamera(new CameraRequest(cam.DeviceName, link, cam.Width, cam.Height, rate, cam.ModeKey, _log));
+            var src = _platform.OpenCamera(new CameraRequest(cam.DeviceName, link, cam.Width, cam.Height, rate, cam.ModeKey, _ffmpeg, _log));
             StartSource(src);
             var preset = EncoderPreset.ById(cam.EncoderPreset);
             var file = $"camera-{ci}_{FileNames.Sanitize(cam.DeviceName)}.{preset.Container}";

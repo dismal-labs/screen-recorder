@@ -1,30 +1,14 @@
 using System.Diagnostics;
 using System.Text;
-using ScreenRecorder.App.Native;
+using ScreenRecorder.Platform.Windows.Native;
 using ScreenRecorder.Core.Mouse;
-using static ScreenRecorder.App.Native.NativeMethods;
+using ScreenRecorder.Recording;
+using static ScreenRecorder.Platform.Windows.Native.NativeMethods;
 
-namespace ScreenRecorder.App.Capture;
-
-public sealed record MonitorTarget(nint Handle, string DeviceName, RectI Bounds, bool IsPrimary)
-{
-    public override string ToString() =>
-        $"{(IsPrimary ? "★ " : "")}{DeviceName.Replace(@"\\.\", "")}  {Bounds.Width}x{Bounds.Height} at {Bounds.X},{Bounds.Y}";
-}
-
-public sealed record WindowTarget(nint Handle, string Title, string ProcessName, bool IsBrowser)
-{
-    public override string ToString() => $"{(IsBrowser ? "[Browser] " : "")}{Title}  —  {ProcessName}";
-}
+namespace ScreenRecorder.Platform.Windows.Capture;
 
 public static class CaptureTargets
 {
-    private static readonly HashSet<string> Browsers = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "chrome", "msedge", "firefox", "brave", "opera", "opera_gx", "vivaldi", "arc", "iexplore", "chromium",
-        "librewolf", "waterfox", "thorium", "zen", "floorp", "yandex", "msedgewebview2",
-    };
-
     public static List<MonitorTarget> Monitors()
     {
         var list = new List<MonitorTarget>();
@@ -35,7 +19,8 @@ public static class CaptureTargets
             {
                 var r = info.rcMonitor;
                 list.Add(new MonitorTarget(h, info.szDevice, new RectI(r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top),
-                    (info.dwFlags & MONITORINFOF_PRIMARY) != 0));
+                    (info.dwFlags & MONITORINFOF_PRIMARY) != 0,
+                    DisplayScaleAt(r.Left + (r.Right - r.Left) / 2, r.Top + (r.Bottom - r.Top) / 2)));
             }
             return true;
         }, 0);
@@ -66,10 +51,10 @@ public static class CaptureTargets
                 catch (Exception) { name = "?"; }
                 procNames[pid] = name;
             }
-            list.Add(new WindowTarget(hwnd, title, name, Browsers.Contains(name)));
+            list.Add(new WindowTarget(hwnd, title, name, WindowTarget.IsBrowserProcess(name)));
             return true;
         }, 0);
-        return list.OrderByDescending(w => w.IsBrowser).ThenBy(w => w.ProcessName).ThenBy(w => w.Title).ToList();
+        return WindowTarget.Sort(list);
     }
 
     /// <summary>The window's visible bounds (without the invisible resize border), matching what WGC captures.</summary>

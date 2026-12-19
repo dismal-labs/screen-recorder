@@ -3,69 +3,34 @@ using System.Runtime.InteropServices;
 using NAudio.CoreAudioApi;
 using NAudio.Wave;
 using ScreenRecorder.Core.Audio;
-using ScreenRecorder.Core.Timing;
+using ScreenRecorder.Recording;
 
-namespace ScreenRecorder.App.Audio;
+namespace ScreenRecorder.Platform.Windows.Audio;
 
 /// <summary>
-/// Records one audio endpoint (WASAPI shared mode, loopback for output devices) into its own Broadcast WAV.
-/// Each packet's first-sample time comes from WASAPI's QPC timestamp, i.e. the same clock as the video
-/// pacers, and the <see cref="AudioAligner"/> keeps sample N at exactly T0 + N/sampleRate.
+/// Captures one audio endpoint (WASAPI shared mode, loopback for output devices). Each packet's first-sample
+/// time comes from WASAPI's QPC timestamp, i.e. the same clock as the video pacers.
 /// </summary>
-public sealed class AudioTrackRecorder : IDisposable
+public sealed class WasapiAudioCapture(AudioRequest request) : IAudioCapture
 {
-    private readonly string _deviceId;
-    private readonly bool _loopback;
-    private readonly bool _keepAlive;
-    private readonly SessionClock _clock;
-    private readonly AudioAlignerOptions _alignerOptions;
-    private readonly Action<string> _log;
     private readonly ManualResetEventSlim _ready = new();
+    private AudioPacketHandler? _onPacket;
     private Thread? _thread;
     private volatile bool _stop;
-    private volatile AudioAligner? _aligner;
-    private BwfWavWriter? _writer;
 
-    public string Id { get; }
-    public string DeviceName { get; }
-    public bool Loopback => _loopback;
     public int SampleRate { get; private set; }
     public int Channels { get; private set; }
     public string? Error { get; private set; }
-    public string? FilePath { get; private set; }
     public long DiscontinuityPackets { get; private set; }
     public long TimestampErrors { get; private set; }
-    public AudioAlignerStats? Stats => _aligner?.Stats;
 
-    public AudioTrackRecorder(string id, string deviceId, string deviceName, bool loopback, bool keepAlive,
-        SessionClock clock, AudioAlignerOptions alignerOptions, Action<string> log)
+    public void Start(AudioPacketHandler onPacket, TimeSpan timeout)
     {
-        Id = id;
-        _deviceId = deviceId;
-        DeviceName = deviceName;
-        _loopback = loopback;
-        _keepAlive = keepAlive;
-        _clock = clock;
-        _alignerOptions = alignerOptions;
-        _log = log;
-    }
-
-    /// <summary>Opens the device and starts capturing (data is discarded until <see cref="Begin"/>).</summary>
-    public bool Arm(TimeSpan timeout)
-    {
-        _thread = new Thread(CaptureLoop) { IsBackground = true, Name = $"Audio {Id}" };
+        _onPacket = onPacket;
+        _thread = new Thread(CaptureLoop) { IsBackground = true, Name = $"Audio {request.Name}" };
         _thread.SetApartmentState(ApartmentState.MTA);
         _thread.Start();
-        _ready.Wait(timeout);
-        return Error is null && SampleRate > 0;
-    }
-
-    /// <summary>Creates the output file; packets from T0 onward are written.</summary>
-    public void Begin(string path, OutputSampleFormat format, BwfMetadata meta)
-    {
-        FilePath = path;
-        _writer = new BwfWavWriter(path, SampleRate, Channels, format, meta);
-        _aligner = new AudioAligner(_clock, SampleRate, Channels, _writer, _alignerOptions);
+        if (!_ready.Wait(timeout)) Error ??= $"Audio device '{request.Name}' did not open in time.";
     }
 
     private void CaptureLoop()
@@ -79,7 +44,7 @@ public sealed class AudioTrackRecorder : IDisposable
         try
         {
             using var en = new MMDeviceEnumerator();
-            device = en.GetDevice(_deviceId);
+            device = en.GetDevice(request.Id);
             client = device.AudioClient;
             var fmt = client.MixFormat;
             SampleRate = fmt.SampleRate;
@@ -89,33 +54,30 @@ public sealed class AudioTrackRecorder : IDisposable
             int bits = fmt.BitsPerSample;
             int blockAlign = fmt.BlockAlign;
 
-            if (_loopback && _keepAlive)
+            if (request.Loopback && request.KeepAlive)
             {
                 // WASAPI loopback delivers nothing while the device is idle; a silent stream keeps it clocked.
                 try
                 {
                     // Separate device object so the render client is independent of the capture client.
-                    keepAliveDevice = en.GetDevice(_deviceId);
+                    keepAliveDevice = en.GetDevice(request.Id);
                     keepAlive = new WasapiOut(keepAliveDevice, AudioClientShareMode.Shared, false, 100);
                     keepAlive.Init(new SilenceProvider(fmt));
                     keepAlive.Play();
                 }
-                catch (Exception ex) { _log($"[{Id}] keep-alive stream unavailable ({ex.Message}); gaps will be filled with silence."); }
+                catch (Exception ex) { request.Log($"[{request.Name}] keep-alive stream unavailable ({ex.Message}); gaps will be filled with silence."); }
             }
 
             client.Initialize(AudioClientShareMode.Shared,
-                _loopback ? AudioClientStreamFlags.Loopback : AudioClientStreamFlags.None,
+                request.Loopback ? AudioClientStreamFlags.Loopback : AudioClientStreamFlags.None,
                 2_000_000 /* 200 ms buffer, 100 ns units */, 0, fmt, Guid.Empty);
             var capture = client.AudioCaptureClient;
             client.Start();
             _ready.Set();
 
             long qpcScaleNum = Stopwatch.Frequency, qpcScaleDen = 10_000_000;
-            while (true)
+            while (!_stop)
             {
-                // Stop once we have captured past the session stop point (or on abort).
-                if (_stop || (_clock.StopTicks is { } stop && Stopwatch.GetTimestamp() > stop + Stopwatch.Frequency / 4))
-                    break;
                 int packet = capture.GetNextPacketSize();
                 if (packet == 0)
                 {
@@ -149,7 +111,7 @@ public sealed class AudioTrackRecorder : IDisposable
                     }
                     capture.ReleaseBuffer(frames);
 
-                    _aligner?.Push(floats.AsSpan(0, samples), ticks);
+                    _onPacket!(floats.AsSpan(0, samples), ticks);
                     packet = capture.GetNextPacketSize();
                 }
             }
@@ -157,12 +119,12 @@ public sealed class AudioTrackRecorder : IDisposable
         }
         catch (Exception ex)
         {
-            Error = $"Audio device '{DeviceName}' failed: {ex.Message}";
-            _log($"[{Id}] {Error}");
+            Error = $"Audio device '{request.Name}' failed: {ex.Message}";
+            request.Log(Error);
         }
         finally
         {
-            _ready.Set();
+            try { _ready.Set(); } catch (ObjectDisposedException) { }
             try { keepAlive?.Stop(); keepAlive?.Dispose(); } catch (Exception) { }
             keepAliveDevice?.Dispose();
             client?.Dispose();
@@ -170,22 +132,15 @@ public sealed class AudioTrackRecorder : IDisposable
         }
     }
 
-    /// <summary>Waits until audio past the stop time was captured, then pads/trims and closes the file.</summary>
-    public void Finish()
+    public void Stop()
     {
-        _thread?.Join(TimeSpan.FromSeconds(5));
         _stop = true;
-        _thread?.Join(TimeSpan.FromSeconds(2));
-        _aligner?.Finish();
-        _writer?.Dispose();
-        _writer = null;
+        _thread?.Join(2000);
     }
 
     public void Dispose()
     {
-        _stop = true;
-        _thread?.Join(2000);
-        _writer?.Dispose();
+        Stop();
         _ready.Dispose();
     }
 }

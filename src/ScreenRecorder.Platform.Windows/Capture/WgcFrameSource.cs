@@ -8,16 +8,17 @@ using Windows.Graphics;
 using Windows.Graphics.Capture;
 using Windows.Graphics.DirectX;
 using Windows.Graphics.DirectX.Direct3D11;
+using ScreenRecorder.Recording;
 using RectI = ScreenRecorder.Core.Mouse.RectI;
 
-namespace ScreenRecorder.App.Capture;
+namespace ScreenRecorder.Platform.Windows.Capture;
 
 /// <summary>
 /// Windows.Graphics.Capture source for a monitor, a window (e.g. a browser) or a region of a monitor.
 /// Frames are copied on the GPU into a fixed-size texture as they arrive; the CPU readback happens only
 /// when the frame pacer asks for a frame, so arrival rate (e.g. 144 Hz) is decoupled from output rate.
 /// </summary>
-public sealed class WgcFrameSource : IFrameSource
+public sealed class WgcFrameSource : IScreenSource
 {
     private readonly GraphicsCaptureItem _item;
     private readonly RectI? _crop; // relative to the item's content (region capture)
@@ -43,6 +44,13 @@ public sealed class WgcFrameSource : IFrameSource
     public string? Error { get; private set; }
     public long FramesArrived => Interlocked.Read(ref _frameCounter);
     public event Action? Closed;
+
+    /// <summary>Returns the captured area; sizes equal the frame size because everything is in physical pixels.</summary>
+    public required Func<RectI> AreaProvider { private get; init; }
+    public RectI CurrentArea() => AreaProvider();
+    public required double DisplayScale { get; init; }
+    public required string Description { get; init; }
+    public IReadOnlyList<string> Warnings { get; init; } = [];
 
     public WgcFrameSource(GraphicsCaptureItem item, int outputWidth, int outputHeight, RectI? crop, bool captureCursor, bool hideBorder)
     {

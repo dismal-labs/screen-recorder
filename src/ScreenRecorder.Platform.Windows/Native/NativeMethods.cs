@@ -1,14 +1,13 @@
 using System.Runtime.InteropServices;
 using System.Text;
 
-namespace ScreenRecorder.App.Native;
+namespace ScreenRecorder.Platform.Windows.Native;
 
 internal static partial class NativeMethods
 {
     public const int WH_MOUSE_LL = 14;
     public const int WM_QUIT = 0x0012;
     public const int WM_HOTKEY = 0x0312;
-    public const int WM_DPICHANGED = 0x02E0;
     public const int WM_MOUSEMOVE = 0x0200, WM_LBUTTONDOWN = 0x0201, WM_LBUTTONUP = 0x0202,
         WM_RBUTTONDOWN = 0x0204, WM_RBUTTONUP = 0x0205, WM_MBUTTONDOWN = 0x0207, WM_MBUTTONUP = 0x0208,
         WM_MOUSEWHEEL = 0x020A, WM_XBUTTONDOWN = 0x020B, WM_XBUTTONUP = 0x020C, WM_MOUSEHWHEEL = 0x020E;
@@ -74,6 +73,9 @@ internal static partial class NativeMethods
 
     [DllImport("user32.dll")]
     public static extern int GetMessage(out MSG lpMsg, nint hWnd, uint wMsgFilterMin, uint wMsgFilterMax);
+
+    [DllImport("user32.dll", EntryPoint = "PeekMessageW")]
+    public static extern int PeekMessage(out MSG lpMsg, nint hWnd, uint wMsgFilterMin, uint wMsgFilterMax, uint remove);
 
     [LibraryImport("user32.dll", EntryPoint = "PostThreadMessageW")]
     [return: MarshalAs(UnmanagedType.Bool)]
@@ -164,16 +166,6 @@ internal static partial class NativeMethods
 
     [LibraryImport("winmm.dll")]
     public static partial uint timeEndPeriod(uint period);
-
-    [LibraryImport("kernel32.dll")]
-    public static partial nint GetCurrentThread();
-
-    [LibraryImport("kernel32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    public static partial bool SetThreadPriority(nint thread, int priority);
-
-    public const int THREAD_PRIORITY_TIME_CRITICAL = 15;
-    public const int THREAD_PRIORITY_HIGHEST = 2;
 
     // WinRT activation (used for Windows.Graphics.Capture interop)
     [LibraryImport("combase.dll", StringMarshalling = StringMarshalling.Utf16)]

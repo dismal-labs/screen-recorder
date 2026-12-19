@@ -2,7 +2,7 @@ using System.Runtime.InteropServices;
 using SharpGen.Runtime;
 using Vortice.MediaFoundation;
 
-namespace ScreenRecorder.App.MediaFoundation;
+namespace ScreenRecorder.Platform.Windows.MediaFoundation;
 
 /// <summary>MFStartup/MFShutdown for the process (started lazily on first use, shut down at exit).</summary>
 internal static class MfRuntime
