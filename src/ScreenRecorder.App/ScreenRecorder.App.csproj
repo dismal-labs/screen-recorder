@@ -12,7 +12,6 @@
     <AssemblyName>ScreenRecorder</AssemblyName>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
-    <Version>1.0.0</Version>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <!-- WinForms + WinRT interop are not trim-safe -->
     <PublishTrimmed>false</PublishTrimmed>

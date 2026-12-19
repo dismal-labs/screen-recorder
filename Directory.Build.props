@@ -1,0 +1,7 @@
+<Project>
+  <PropertyGroup>
+    <!-- The one place the version is set (semver). The SDK appends "+<commit>" to the informational version. -->
+    <Version>0.2.0</Version>
+    <Product>ScreenRecorder</Product>
+  </PropertyGroup>
+</Project>
