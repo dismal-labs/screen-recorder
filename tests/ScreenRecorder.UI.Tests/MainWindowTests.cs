@@ -19,7 +19,7 @@ public class MainWindowTests : UiTest
         Backend.Ffmpeg = "/ffmpeg";
         var s = new RecordingSettings
         {
-            OutputFolder = "/somewhere", Project = "Demo", FfmpegPath = "/ffmpeg", WriteOtioTimeline = false, ExcludeRecorderWindowFromCapture = false,
+            OutputFolder = "/somewhere", Project = "Demo", FfmpegPath = "/ffmpeg", WriteOtioTimeline = false, PreviewLayout = "presenter", ExcludeRecorderWindowFromCapture = false,
             CameraOverlay = new CameraOverlaySettings { Style = CameraOverlayStyle.FullFrame, SizePercent = 35, MarginPercent = 6 },
             Screen = new ScreenSettings
             {
@@ -91,6 +91,20 @@ public class MainWindowTests : UiTest
         vm.Screen.IsEnabled = true;
         vm.Output.Folder = "/out";
         await Until(() => !vm.Overview.HasProblems);
+    });
+
+    [Fact]
+    public Task TheLogShowsTheStartOfLongLinesAndTheNewestLine() => Run(async w =>
+    {
+        var vm = w.ViewModel;
+        vm.StartStopCommand.Execute(null);
+        await Until(() => vm.IsRecording);
+        for (var i = 0; i < 60; i++) vm.Activity.Log($"ffmpeg {i} " + string.Join(" ", Enumerable.Repeat("-option value", 40)));
+        var scroll = w.GetVisualDescendants().OfType<LogView>().Single(l => l.IsEffectivelyVisible).GetVisualDescendants().OfType<ScrollViewer>().First();
+        await Until(() => scroll.Offset.Y > 0 && scroll.Offset.Y >= scroll.Extent.Height - scroll.Viewport.Height - 1);
+        Assert.Equal(0, scroll.Offset.X);
+        vm.StartStopCommand.Execute(null);
+        await Until(() => vm.IsIdle);
     });
 
     [Fact]

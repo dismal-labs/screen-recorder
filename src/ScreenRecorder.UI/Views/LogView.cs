@@ -14,7 +14,7 @@ public sealed class LogView : UserControl
 
     private readonly TextBox _text = new()
     {
-        IsReadOnly = true, AcceptsReturn = true, TextWrapping = TextWrapping.NoWrap, FontSize = 12,
+        IsReadOnly = true, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, FontSize = 12,
         BorderThickness = default, Background = Brushes.Transparent, VerticalContentAlignment = Avalonia.Layout.VerticalAlignment.Top,
     };
 

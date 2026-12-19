@@ -1,6 +1,7 @@
 // Headless check of a platform backend: lists devices, or records a short take through the real
 // RecordingSession and verifies the result. Used by CI and for testing without the UI.
 using System.Globalization;
+using ScreenRecorder.Core.Layout;
 using ScreenRecorder.Core.Mouse;
 using ScreenRecorder.Core.Overlay;
 using ScreenRecorder.Core.Session;
@@ -11,6 +12,7 @@ using ScreenRecorder.Recording;
 const string Usage = """
     sr-smoke list
     sr-smoke encode <folder>      (a synthetic clip through every built-in encoder)
+    sr-smoke preview [the options of record]   (layouts as PNG files in --out)
     sr-smoke record [--seconds 3] [--fps 30] [--screen monitor|window:<title part>|region:x,y,w,h|none]
                     [--encoder <preset id>] [--cursor] [--system-audio] [--mic] [--camera] [--no-mouse]
                     [--raw-moves] [--overlay] [--out <folder>]
@@ -80,7 +82,7 @@ if (args is ["encode", var dir])
     }
     return ok ? 0 : 1;
 }
-if (args.Length == 0 || args[0] != "record") { Console.WriteLine(Usage); return 2; }
+if (args.Length == 0 || args[0] is not ("record" or "preview")) { Console.WriteLine(Usage); return 2; }
 
 var s = new RecordingSettings { OutputFolder = Path.Combine(Path.GetTempPath(), "sr-smoke") };
 s.Screen.FrameRate = "30";
@@ -137,6 +139,24 @@ if (target is not null) s.Screen.Source = target.Kind;
 
 foreach (var p in s.Validate(ffmpeg is not null)) { Log("invalid: " + p); return 2; }
 foreach (var p in backend.CheckPermissions(s)) Log("permission: " + p);
+
+if (args[0] == "preview")
+{
+    var engine = new LayoutPreviewEngine(backend.CreatePreviewInputs(target, s, ffmpeg, Log), Log) { ViewSize = new(1280, 720), TileSize = new(320, 180) };
+    int drawn = 0;
+    engine.FrameReady += _ => Interlocked.Increment(ref drawn);
+    engine.Start();
+    await Task.Delay(TimeSpan.FromSeconds(seconds));
+    Log($"{drawn} pictures in {seconds} s: {engine.Status}");
+    Directory.CreateDirectory(s.OutputFolder);
+    engine.WithFrame(f => PngWriter.WriteBgra(Path.Combine(s.OutputFolder, "view.png"), f.Width, f.Height, f.Pixels));
+    for (int i = 0; i < LayoutPreset.All.Count; i++)
+        engine.WithTile(i, f => PngWriter.WriteBgra(Path.Combine(s.OutputFolder, $"{LayoutPreset.All[i].Id}.png"), f.Width, f.Height, f.Pixels));
+    engine.Stop();
+    bool released = await Task.WhenAny(engine.Completion, Task.Delay(10_000)) == engine.Completion;
+    Log(released && drawn > 0 ? "OK  devices released" : "FAILED  " + (released ? "nothing was drawn" : "devices were not released"));
+    return released && drawn > 0 ? 0 : 1;
+}
 
 var failures = new List<string>();
 SessionManifest manifest;

@@ -48,7 +48,14 @@ public interface IPlatformBackend : IDisposable
     IRecordingSession CreateSession(RecordingSettings settings, ScreenTarget? target, string? ffmpeg, Action<string> log) =>
         new RecordingSession(this, settings, target, ffmpeg, log);
 
-    // ── used by RecordingSession ──
+    /// <summary>
+    /// Live sources for a <see cref="Core.Layout.LayoutPreviewEngine"/>, chosen by the same settings as a recording.
+    /// Opens nothing yet. Check <see cref="PlatformCapabilities.LayoutPreviewUnavailable"/> first.
+    /// </summary>
+    Core.Layout.IPreviewInputs CreatePreviewInputs(ScreenTarget? target, RecordingSettings settings, string? ffmpeg, Action<string> log) =>
+        new PreviewInputs(this, target, settings, ffmpeg, log);
+
+    // ── used by RecordingSession and PreviewInputs ──
     /// <summary>Opens (but doesn't start) a screen source. May block on a system picker dialog.</summary>
     IScreenSource OpenScreen(ScreenCaptureRequest request, CancellationToken ct);
     ICameraSource OpenCamera(CameraRequest request);
@@ -74,6 +81,8 @@ public sealed record PlatformCapabilities
     public bool CaptureBorderOption { get; init; }
     /// <summary>The recorder can hide its own window from recordings.</summary>
     public bool ExcludeOwnWindow { get; init; } = true;
+    /// <summary>Why the layout preview can't work here, to show to the user. Null where it can.</summary>
+    public string? LayoutPreviewUnavailable { get; init; }
     /// <summary>The "keep loopback clocked" option applies (WASAPI).</summary>
     public bool KeepAliveLoopbackOption { get; init; }
     /// <summary>Mouse positions are available.</summary>
@@ -135,6 +144,12 @@ public sealed record AudioEndpoint(string Id, string Name, bool IsRender, bool I
 public sealed record CameraDevice(string Name, string Id)
 {
     public override string ToString() => Name;
+
+    /// <summary>The device id in saved settings. Settings from older versions only know the name, which is looked up.</summary>
+    internal static string IdOf(CameraSettings camera, IPlatformBackend platform) =>
+        !string.IsNullOrEmpty(camera.SymbolicLink) ? camera.SymbolicLink
+        : platform.Cameras().FirstOrDefault(d => d.Name == camera.DeviceName)?.Id
+          ?? throw new InvalidOperationException($"Camera '{camera.DeviceName}' was not found. Refresh the camera list.");
 
     /// <summary>Makes identical names distinguishable ("USB Camera", "USB Camera (2)").</summary>
     public static List<CameraDevice> Distinguish(IEnumerable<CameraDevice> devices)

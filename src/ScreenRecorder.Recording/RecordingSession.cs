@@ -103,19 +103,10 @@ public sealed class RecordingSession : IRecordingSession
 
         // Cameras
         int ci = 1;
-        IReadOnlyList<CameraDevice>? devices = null;
         foreach (var cam in _s.Cameras)
         {
             var rate = FrameRate.Parse(cam.FrameRate);
-            var link = cam.SymbolicLink;
-            if (string.IsNullOrEmpty(link))
-            {
-                // Settings from older versions only know the device name.
-                devices ??= _platform.Cameras();
-                link = devices.FirstOrDefault(d => d.Name == cam.DeviceName)?.Id
-                       ?? throw new InvalidOperationException($"Camera '{cam.DeviceName}' was not found. Refresh the camera list.");
-            }
-            var src = _platform.OpenCamera(new CameraRequest(cam.DeviceName, link, cam.Width, cam.Height, rate, cam.ModeKey, _ffmpeg, _log));
+            var src = _platform.OpenCamera(new CameraRequest(cam.DeviceName, CameraDevice.IdOf(cam, _platform), cam.Width, cam.Height, rate, cam.ModeKey, _ffmpeg, _log));
             StartSource(src);
             var preset = EncoderPreset.ById(cam.EncoderPreset);
             var file = $"camera-{ci}_{FileNames.Sanitize(cam.DeviceName)}.{preset.Container}";

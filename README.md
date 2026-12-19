@@ -55,6 +55,19 @@ Each video track has its own frame rate (e.g. screen at 60 fps, webcam at 30 fps
 
 By default the recorder window hides itself from captures on Windows and macOS. Linux can't do that, so minimise it or record a window.
 
+## Layout preview
+
+**Preview layouts…** (next to Start) opens a live viewer that combines the chosen screen, webcam and microphone in ready-made layouts, so you can decide on the look before you record:
+
+![The seven layouts](docs/layouts.png)
+
+* The selected layout is shown large, and all of them run as live tiles below. Click a tile, use ←/→ or press 1–7. F11 toggles full screen, Esc closes. The last layout is remembered.
+* It uses what is ticked in the main window: the first ticked camera (with several, pick one in the viewer) and all ticked microphones. Press the button again after changing something. Missing sources are drawn as placeholders.
+* The voice meter covers -50 to 0 dBFS: green for normal speech, amber above -12 dBFS, red above -2 dBFS.
+* It's only a preview. Recordings are still separate, full-size tracks. Starting a recording closes the viewer, because cameras can usually be opened only once.
+* On Windows and macOS the viewer is hidden from screen capture. On Linux that isn't possible: when previewing a whole monitor, put the viewer on another one.
+* On Wayland the desktop asks what to share when the preview opens, and again when you record.
+
 ## How sync works
 
 Everything is locked to one master clock (QueryPerformanceCounter on Windows, `mach_absolute_time` on macOS, `CLOCK_MONOTONIC` on Linux):
@@ -178,7 +191,8 @@ Built-in presets write `.mov` files with the app's own QuickTime muxer: `avc1`/`
 ```
 src/ScreenRecorder.Core   platform-neutral: frame rates, timecode (DF/NDF), audio aligner,
                           BWF/RF64 writer, mouse CSV, MOV muxer (H.264/HEVC/PNG + tmcd),
-                          avcC/hvcC, BGRA→NV12, PNG encoder, ffmpeg args, manifest, OTIO
+                          avcC/hvcC, BGRA→NV12, PNG encoder, ffmpeg args, manifest, OTIO,
+                          layout presets, compositor and live preview engine
 src/ScreenRecorder.Recording  the recording engine (session, pacing, audio and mouse tracks, ffmpeg)
                           and IPlatformBackend, the interface each OS implements
 src/ScreenRecorder.Platform.Windows   Windows.Graphics.Capture, WASAPI, Media Foundation, mouse hook

@@ -1,0 +1,125 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.VisualTree;
+using ScreenRecorder.Core.Layout;
+using ScreenRecorder.Core.Session;
+using ScreenRecorder.Recording;
+using ScreenRecorder.UI.ViewModels;
+using ScreenRecorder.UI.Views;
+
+namespace ScreenRecorder.UI.Tests;
+
+public class LayoutPreviewTests : UiTest
+{
+    private static async Task<LayoutPreviewWindow> Open(MainWindow w)
+    {
+        w.ViewModel.PreviewCommand.Execute(null);
+        await Until(() => Viewer is not null && !w.ViewModel.IsOpeningPreview);
+        return Viewer!;
+    }
+
+    private static LayoutPreviewViewModel Vm(Window viewer) => (LayoutPreviewViewModel)viewer.DataContext!;
+    private static void Press(Window w, Key key) => w.KeyPress(key, RawInputModifiers.None, PhysicalKey.None, null);
+
+    [Fact]
+    public async Task KeysAndClicksSwitchLayoutsAndTheLastOneIsRemembered()
+    {
+        await Run(async w =>
+        {
+            var viewer = await Open(w);
+            var vm = Vm(viewer);
+            Assert.Equal("circle-ring", vm.Selected.Layout.Id);
+            Press(viewer, Key.Right);
+            Assert.Equal("circle-bar", vm.Selected.Layout.Id);
+            Press(viewer, Key.D1);
+            Press(viewer, Key.Left); // round the end
+            Assert.Equal("presenter", vm.Selected.Layout.Id);
+            Press(viewer, Key.D9); // there is no ninth
+            Assert.Equal("Layout preview – Presenter", viewer.Title);
+
+            await Until(() => true);
+            var tile = viewer.GetVisualDescendants().OfType<ListBoxItem>().ElementAt(5);
+            var at = tile.TranslatePoint(new(tile.Bounds.Width / 2, 20), viewer)!.Value;
+            viewer.MouseDown(at, MouseButton.Left);
+            viewer.MouseUp(at, MouseButton.Left);
+            Assert.Equal("side-by-side", vm.Selected.Layout.Id);
+
+            Press(viewer, Key.F11);
+            Assert.Equal(WindowState.FullScreen, viewer.WindowState);
+            Press(viewer, Key.Escape);
+            Assert.Equal(WindowState.Normal, viewer.WindowState);
+            Press(viewer, Key.Escape);
+            await Until(() => Viewer is null && Backend.Preview!.Released);
+            Assert.Equal("side-by-side", Vm(await Open(w)).Selected.Layout.Id);
+        }, new RecordingSettings { OutputFolder = "/out", PreviewLayout = "circle-ring" });
+        Assert.Equal("side-by-side", SavedSettings().PreviewLayout);
+        Assert.True(Backend.Preview!.Released); // closing the app closed the viewer too
+        Assert.Null(Viewer);
+    }
+
+    [Fact]
+    public Task ItShowsLivePicturesAndSwitchesCameras() => Run(async w =>
+    {
+        foreach (var c in w.ViewModel.Cameras.Cameras) c.IsEnabled = true;
+        var viewer = await Open(w);
+        await Until(() => Vm(viewer).Status.Contains("Camera 1 640x360"));
+        Assert.Contains("Shure", Vm(viewer).Status);
+        Assert.Equal(1 + LayoutPreset.All.Count, viewer.GetVisualDescendants().OfType<PictureView>().Count(p => p.PixelSize.Width > 16));
+        var box = viewer.GetVisualDescendants().OfType<ComboBox>().Single();
+        Assert.True(box.IsVisible);
+        box.SelectedIndex = 1;
+        await Until(() => Vm(viewer).Status.Contains("Camera 2 640x360"));
+        Assert.Equal(1, Backend.Preview!.OpenedCamera);
+    });
+
+    [Fact]
+    public Task OneCameraNeedsNoChoice() => Run(async w =>
+    {
+        w.ViewModel.Cameras.Cameras[0].IsEnabled = true;
+        Assert.False(Vm(await Open(w)).HasCameraChoice);
+    });
+
+    [Fact]
+    public Task RecordingAndReopeningWaitForTheDevices() => Run(async w => // the fake throws if they're still held
+    {
+        var vm = w.ViewModel;
+        var first = await Open(w);
+        vm.PreviewCommand.Execute(null);
+        Assert.False(vm.StartStopCommand.CanExecute(null));
+        await Until(() => Viewer is not null && Viewer != first && !vm.IsOpeningPreview);
+        Backend.Hotkey!();
+        await Until(() => vm.IsRecording);
+        Assert.Null(Viewer);
+        Assert.False(vm.PreviewCommand.CanExecute(null));
+        vm.StartStopCommand.Execute(null);
+        await Until(() => vm.IsIdle);
+        Assert.True(vm.PreviewCommand.CanExecute(null));
+    });
+
+    [Fact]
+    public Task ReasonsNotToOpenAreShown() => Run(async w =>
+    {
+        var vm = w.ViewModel;
+        async Task Expect(string message)
+        {
+            vm.PreviewCommand.Execute(null);
+            await Until(() => vm.Dialog is not null);
+            Assert.Contains(message, vm.Dialog!.Message);
+            vm.Dialog.CancelCommand.Execute(null);
+            await Until(() => vm.Dialog is null && vm.PreviewCommand.CanExecute(null));
+            Assert.Null(Viewer);
+            Assert.Null(Backend.Preview);
+        }
+
+        vm.Screen.Source = CaptureSourceKind.Window;
+        vm.Screen.Window = null;
+        await Expect("Choose a window");
+        vm.Screen.Source = CaptureSourceKind.Monitor;
+        Backend.Permissions.Add("Allow the camera.");
+        await Expect("Allow the camera.");
+        Backend.Capabilities = new PlatformCapabilities { LayoutPreviewUnavailable = "Not on this desktop." };
+        await Expect("Not on this desktop.");
+    });
+}

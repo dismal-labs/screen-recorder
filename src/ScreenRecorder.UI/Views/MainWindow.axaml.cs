@@ -112,6 +112,8 @@ public sealed partial class MainWindow : Window, IShell
         }
     }
 
+    public void ShowPreview(LayoutPreviewViewModel preview) => new LayoutPreviewWindow(preview, _backend).Show();
+
     void IShell.Activate()
     {
         if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
