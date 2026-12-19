@@ -244,6 +244,15 @@ public sealed class MainForm : Form
             if (d.ShowDialog(this) == DialogResult.OK) { CollectSettings(); await RenderOverlayAsync(d.SelectedPath); }
         };
         _cboWindow.DropDown += (_, _) => { if (_cboWindow.Items.Count == 0) RefreshWindows(); };
+        // The three source options sit in different rows (containers), so WinForms doesn't group them: do it here.
+        RadioButton[] sourceOptions = [_rbMonitor, _rbWindow, _rbRegion];
+        foreach (var rb in sourceOptions)
+            rb.CheckedChanged += (sender, _) =>
+            {
+                if (sender is not RadioButton { Checked: true } on) return;
+                foreach (var other in sourceOptions)
+                    if (!ReferenceEquals(other, on)) other.Checked = false;
+            };
         _cboWindow.SelectedIndexChanged += (_, _) => { if (!_loading) _rbWindow.Checked = true; };
         _cboMonitor.SelectedIndexChanged += (_, _) => { if (!_loading) _rbMonitor.Checked = true; };
         foreach (var n in new[] { _numX, _numY, _numW, _numH }) n.ValueChanged += (_, _) => { if (!_loading) _rbRegion.Checked = true; };
