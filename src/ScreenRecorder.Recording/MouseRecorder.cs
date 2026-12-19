@@ -24,6 +24,7 @@ public sealed class MouseRecorder : IDisposable
     public long Rows => _writer?.Rows ?? 0;
     public long Dropped => Interlocked.Read(ref _dropped);
     public string? Error => _source.Error ?? _writeError;
+    public string? Warning => _source.Warning;
 
     public MouseRecorder(SessionClock clock, IMouseSource source, int sampleHz, bool rawMoves)
     {

@@ -234,6 +234,7 @@ public sealed class RecordingSession : IRecordingSession
             _mouse = new MouseRecorder(Clock, _platform.CreateMouseSource(_screenSource!), _s.Mouse.SampleRateHz, _s.Mouse.RecordRawMoves);
             _mouse.Start(writer);
             if (_mouse.Error is not null) _warnings.Add(_mouse.Error);
+            if (_mouse.Warning is not null) _warnings.Add(_mouse.Warning);
         }
 
         foreach (var v in _video) v.StartPacer();

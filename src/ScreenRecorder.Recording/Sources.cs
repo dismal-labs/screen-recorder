@@ -70,4 +70,6 @@ public interface IMouseSource : IDisposable
     bool TryGetPosition(out double x, out double y);
     void Stop();
     string? Error { get; }
+    /// <summary>Something this source can't record here although it works, known after <see cref="Start"/>.</summary>
+    string? Warning => null;
 }

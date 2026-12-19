@@ -113,13 +113,14 @@ internal sealed class WaylandMouseSource(WaylandScreenSource screen) : IMouseSou
     private volatile bool _stop;
 
     public string? Error { get; private set; }
+    public string? Warning { get; private set; }
 
     public void Start(Action<MouseEvent> onEvent, bool rawMoves)
     {
         if (!screen.ReportsCursor)
             Error = "This desktop's portal doesn't report the pointer position, so the mouse track is empty.";
         else if (!EvdevButtons.IsAvailable())
-            Error = "Clicks and wheel aren't recorded: Wayland hides them from apps, and /dev/input isn't readable (add your user to the 'input' group to record them).";
+            Warning = "Clicks and wheel aren't recorded: Wayland hides them from apps, and /dev/input isn't readable (add your user to the 'input' group to record them).";
         if (!screen.ReportsCursor) return;
         _buttons.Start(onEvent, () => screen.TryGetCursor(out var x, out var y) ? (x, y) : null);
         if (!rawMoves) return;
