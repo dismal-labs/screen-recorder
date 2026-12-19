@@ -52,7 +52,7 @@ internal sealed class FfmpegDownloadForm : Form
         try
         {
             using var http = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };   // per-step timeouts are in the installer
-            http.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) ScreenRecorder/1.0");
+            http.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) ScreenRecorder/" + ScreenRecorder.Core.AppVersion.Version);
             var progress = new Progress<(long Done, long? Total, string Source)>(p =>
             {
                 if (p.Total is > 0)

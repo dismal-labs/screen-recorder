@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.Globalization;
-using System.Reflection;
 using ScreenRecorder.App.Audio;
 using ScreenRecorder.App.Capture;
 using ScreenRecorder.App.Input;
@@ -333,7 +332,7 @@ public sealed class RecordingSession : IDisposable
         var t0Local = Clock.T0Utc.ToLocalTime();
         var m = new SessionManifest
         {
-            ApplicationVersion = Assembly.GetExecutingAssembly().GetName().Version?.ToString() ?? "",
+            ApplicationVersion = ScreenRecorder.Core.AppVersion.Display,
             Project = _s.Project,
             Machine = Environment.MachineName,
             DurationSeconds = durationSeconds,

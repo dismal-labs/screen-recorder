@@ -1,4 +1,5 @@
 using System.Globalization;
+using ScreenRecorder.Core;
 using ScreenRecorder.Core.Overlay;
 using ScreenRecorder.Core.Tools;
 
@@ -18,8 +19,10 @@ const string Usage = """
       --right-color <hex>  click colour for right button (default 2F8CFF)
       --ffmpeg <path>      ffmpeg executable (default: next to this tool, the recorder's download, then PATH)
       --preview <seconds>  write cursor-preview.png of one frame (over a checkerboard) instead of a video
+      --version            print the version
     """;
 
+if (args.Contains("--version")) { Console.WriteLine("cursor-overlay " + AppVersion.Display); return 0; }
 if (args.Length == 0 || args.Contains("-h") || args.Contains("--help")) { Console.WriteLine(Usage); return 0; }
 
 var folder = args[0];

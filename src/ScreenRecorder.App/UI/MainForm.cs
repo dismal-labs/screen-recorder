@@ -102,7 +102,7 @@ public sealed class MainForm : Form
 
     public MainForm()
     {
-        Text = "ScreenRecorder";
+        Text = $"ScreenRecorder {ScreenRecorder.Core.AppVersion.Version}";
         AutoScaleMode = AutoScaleMode.Dpi;
         Size = new Size(1000, 940);
         MinimumSize = new Size(900, 700);
@@ -294,7 +294,7 @@ public sealed class MainForm : Form
         }
         finally { _loading = false; }
         ApplyCaptureExclusion();
-        Log($"ScreenRecorder started (log file: {LogFile}).");
+        Log($"ScreenRecorder {ScreenRecorder.Core.AppVersion.Display} started (log file: {LogFile}).");
         Log("Ready. Ctrl+Alt+R starts/stops recording from anywhere.");
         await DetectFfmpegAsync();
         if (_ffmpeg is null) MoveOffFfmpegPresets();
