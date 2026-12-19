@@ -5,3 +5,4 @@ artifacts/
 .vs/
 TestResults/
 __pycache__/
+.claude/

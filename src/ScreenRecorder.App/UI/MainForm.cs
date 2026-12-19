@@ -281,7 +281,7 @@ public sealed class MainForm : Form
             _offeredFfmpeg = true;
             var answer = MessageBox.Show(this,
                 "ScreenRecorder uses ffmpeg to encode video and to read cameras, and it isn't installed.\n\n" +
-                "Download it now? (about 120 MB from gyan.dev, the official Windows build site; the file is checked " +
+                "Download it now? (about 120 MB: the gyan.dev Windows build, served from GitHub; the file is checked " +
                 "against the site's published SHA-256 and installed just for this app in\n" +
                 FfmpegInstaller.DefaultInstallDir + ")\n\n" +
                 "Choose No to install it yourself (winget install Gyan.FFmpeg) or set its path under Output.",

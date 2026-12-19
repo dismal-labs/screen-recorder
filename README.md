@@ -18,7 +18,7 @@ Each video track has its own frame rate (e.g. screen at 60 fps, webcam at 30 fps
 ## Requirements
 
 * Windows 10 2004 (build 19041) or later. Windows 11 is needed to hide the yellow capture border.
-* **ffmpeg**, used for encoding and cameras. If it isn't found, the app offers a one-click download on first start: it fetches the official build from gyan.dev (falling back to BtbN's GitHub builds), verifies the published SHA-256 and installs it into `%LOCALAPPDATA%\ScreenRecorder\ffmpeg`. A copy next to `ScreenRecorder.exe`, on PATH (`winget install Gyan.FFmpeg`) or set under *Output* also works.
+* **ffmpeg**, used for encoding and cameras. If it isn't found, the app offers a one-click download on first start: it fetches the gyan.dev build from its GitHub releases (fast CDN), falling back to gyan.dev itself and BtbN's builds, verifies the published SHA-256 and installs it into `%LOCALAPPDATA%\ScreenRecorder\ffmpeg`. A copy next to `ScreenRecorder.exe`, on PATH (`winget install Gyan.FFmpeg`) or set under *Output* also works.
 * To build: .NET 10 SDK (`publish.ps1`). Building also works from Linux/macOS (`EnableWindowsTargeting`).
 
 ## Using it
