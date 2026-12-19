@@ -4,13 +4,13 @@ ScreenRecorder - getting started on Windows 10 (2004+) / 11
 1. Unzip this folder somewhere permanent, e.g. C:\Tools\ScreenRecorder
    (Tip: before unzipping, right-click the .zip > Properties > tick "Unblock" > OK.)
 
-2. ffmpeg (used for video encoding and cameras): nothing to do in advance.
-   On first start the app offers "Download ffmpeg" - click Yes. It downloads the
-   official build (~120 MB), checks its checksum and installs it for the app only.
-   A "Downloading ffmpeg" window shows each step; if it fails, the reason is shown
-   there and in %LOCALAPPDATA%\ScreenRecorder\logs\ScreenRecorder.log.
-   (Prefer to manage it yourself? winget install Gyan.FFmpeg, or put ffmpeg.exe
-   next to ScreenRecorder.exe.)
+2. ffmpeg is NOT needed. Video encoding (H.264/HEVC via Windows Media
+   Foundation, PNG lossless), cameras and the cursor overlay are built in.
+   (Windows N/KN editions: install the "Media Feature Pack" first.)
+   ffmpeg is optional: it only adds the ProRes, FFV1 and x264/NVENC presets.
+   To get it, click "Download ffmpeg" under Output (~120 MB, checksum-verified,
+   installed for the app only), or winget install Gyan.FFmpeg, or put ffmpeg.exe
+   next to ScreenRecorder.exe.
 
 3. SMALL download only: install the .NET 10 Desktop Runtime once:
        winget install Microsoft.DotNet.DesktopRuntime.10

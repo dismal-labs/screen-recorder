@@ -8,4 +8,4 @@ if ($FrameworkDependent) {
 } else {
   dotnet publish src/ScreenRecorder.App -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o artifacts/win-x64
 }
-Write-Host "Built artifacts/win-x64/ScreenRecorder.exe  (put ffmpeg.exe next to it or on PATH)"
+Write-Host "Built artifacts/win-x64/ScreenRecorder.exe  (ffmpeg is optional: only needed for the ffmpeg presets)"

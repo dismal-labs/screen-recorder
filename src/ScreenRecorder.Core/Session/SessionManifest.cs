@@ -64,7 +64,10 @@ public sealed class SessionManifest
         public long? Frames { get; set; }
         public long? DuplicatedFrames { get; set; }
         public long? LateFrames { get; set; }
+        /// <summary>Encoder preset id (e.g. mf-h264, x264, prores-4444).</summary>
         public string? Encoder { get; set; }
+        /// <summary>The encoder that actually ran, e.g. "Media Foundation H.264: NVIDIA H.264 Encoder MFT (hardware)" or "ffmpeg libx264".</summary>
+        public string? EncoderName { get; set; }
         public CaptureAreaInfo? CaptureArea { get; set; }
 
         // audio

@@ -19,7 +19,8 @@ public sealed class ScreenSettings
     public int RegionWidth { get; set; } = 1280;
     public int RegionHeight { get; set; } = 720;
     public string FrameRate { get; set; } = "60";
-    public string EncoderPreset { get; set; } = "x264";
+    public string EncoderPreset { get; set; } = Video.EncoderPreset.Default.Id;
+    /// <summary>Extra ffmpeg output arguments (ffmpeg presets only).</summary>
     public string? ExtraFfmpegArgs { get; set; }
     public bool CaptureCursor { get; set; }
     public bool HideCaptureBorder { get; set; } = true;
@@ -27,13 +28,22 @@ public sealed class ScreenSettings
 
 public sealed class CameraSettings
 {
+    /// <summary>Friendly name (shown in the UI, used in the file name).</summary>
     public string DeviceName { get; set; } = "";
+    /// <summary>Media Foundation symbolic link that identifies the device (stable across name clashes).</summary>
+    public string? SymbolicLink { get; set; }
     public int Width { get; set; } = 1280;
     public int Height { get; set; } = 720;
     public string FrameRate { get; set; } = "30";
-    public string EncoderPreset { get; set; } = "x264";
-    /// <summary>Optional dshow input format, e.g. "vcodec=mjpeg" or "pixel_format=yuyv422".</summary>
+    public string EncoderPreset { get; set; } = Video.EncoderPreset.Default.Id;
+    /// <summary>Native capture mode (<see cref="Video.CameraMode.Key"/>), or null for automatic.</summary>
+    public string? ModeKey { get; set; }
+    /// <summary>Legacy (ffmpeg/DirectShow) input format from older settings files; no longer used.</summary>
     public string? InputFormat { get; set; }
+
+    /// <summary>Settings key: the symbolic link when known, else the name.</summary>
+    [JsonIgnore]
+    public string Key => string.IsNullOrEmpty(SymbolicLink) ? DeviceName : SymbolicLink;
 }
 
 public sealed class AudioDeviceSelection
@@ -65,7 +75,8 @@ public sealed class MouseSettings
     /// <summary>Cursor size multiplier; 0 = match the captured monitor's display scaling.</summary>
     public double OverlayScale { get; set; }
     public bool OverlayClicks { get; set; } = true;
-    public Overlay.OverlayCodec OverlayCodec { get; set; } = Overlay.OverlayCodec.ProRes4444;
+    /// <summary>Codec of cursor-overlay.mov. ffmpeg codecs fall back to the built-in PNG writer when ffmpeg is missing.</summary>
+    public Overlay.OverlayCodec OverlayCodec { get; set; } = Overlay.OverlayCodec.PngBuiltin;
 }
 
 public sealed class RecordingSettings
@@ -107,8 +118,11 @@ public sealed class RecordingSettings
         File.WriteAllText(path, ToJson());
     }
 
-    /// <summary>Returns human-readable problems that would prevent recording.</summary>
-    public List<string> Validate()
+    /// <summary>
+    /// Returns human-readable problems that would prevent recording. With <paramref name="ffmpegAvailable"/>
+    /// false, presets that need ffmpeg are reported.
+    /// </summary>
+    public List<string> Validate(bool ffmpegAvailable = true)
     {
         var errors = new List<string>();
         if (Screen.Enabled)
@@ -130,6 +144,14 @@ public sealed class RecordingSettings
         // The mouse track is relative to the screen video, so on its own it doesn't count as a track.
         if (!Screen.Enabled && Cameras.Count == 0 && Audio.Devices.Count == 0)
             errors.Add("Nothing selected to record.");
+        if (!ffmpegAvailable)
+        {
+            if (Screen.Enabled && Video.EncoderPreset.ById(Screen.EncoderPreset) is { RequiresFfmpeg: true } sp)
+                errors.Add($"Screen encoder '{sp.DisplayName}' needs ffmpeg, which isn't installed. Pick a built-in encoder, or use 'Download ffmpeg' under Output.");
+            foreach (var c in Cameras)
+                if (Video.EncoderPreset.ById(c.EncoderPreset) is { RequiresFfmpeg: true } cp)
+                    errors.Add($"Camera '{c.DeviceName}' encoder '{cp.DisplayName}' needs ffmpeg, which isn't installed. Pick a built-in encoder, or use 'Download ffmpeg' under Output.");
+        }
         return errors;
     }
 }

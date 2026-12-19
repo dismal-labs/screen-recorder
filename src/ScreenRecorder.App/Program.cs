@@ -19,6 +19,7 @@ internal static class Program
             catch (IOException) { }
             MessageBox.Show(e.Exception.ToString(), "ScreenRecorder error", MessageBoxButtons.OK, MessageBoxIcon.Error);
         };
-        Application.Run(new MainForm());
+        try { Application.Run(new MainForm()); }
+        finally { MediaFoundation.MfRuntime.Shutdown(); }
     }
 }
