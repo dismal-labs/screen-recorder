@@ -21,7 +21,8 @@ public sealed partial class MainViewModel : ObservableObject
     private Task _ready = Task.CompletedTask;
     private readonly Action<Action> _post;
     private bool _overviewQueued;
-    private bool _closing;
+    private LayoutPreviewViewModel? _preview;
+    private bool _closing, _closed;
 
     public OverviewViewModel Overview { get; }
     public ScreenViewModel Screen { get; }
@@ -40,7 +41,7 @@ public sealed partial class MainViewModel : ObservableObject
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsIdle), nameof(IsRecording), nameof(IsBusy), nameof(RecordButtonText))]
-    [NotifyCanExecuteChangedFor(nameof(StartStopCommand), nameof(RenderOverlayCommand))]
+    [NotifyCanExecuteChangedFor(nameof(StartStopCommand), nameof(RenderOverlayCommand), nameof(PreviewCommand))]
     public partial RecorderState State { get; set; }
 
     [ObservableProperty] public partial string StatusText { get; set; } = "Ready";
@@ -54,6 +55,11 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(RenderOverlayCommand))]
     public partial bool IsRenderingOverlay { get; set; }
+
+    /// <summary>Start waits for this, as both want the same devices.</summary>
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(StartStopCommand), nameof(PreviewCommand))]
+    public partial bool IsOpeningPreview { get; set; }
 
     public bool IsIdle => State == RecorderState.Idle;
     public bool IsRecording => State == RecorderState.Recording;
@@ -172,6 +178,7 @@ public sealed partial class MainViewModel : ObservableObject
     private void CollectSettings()
     {
         foreach (var p in Pages) p.Save(_settings);
+        if (_preview is not null) _settings.PreviewLayout = _preview.Selected.Layout.Id;
     }
 
     // ───────────────────────── dialogs ─────────────────────────
@@ -198,6 +205,62 @@ public sealed partial class MainViewModel : ObservableObject
         _ = ShowAsync(new DialogViewModel("Something went wrong", $"{ex.Message}\n\nDetails are in the log file:\n{Activity.LogFile}"));
     }
 
+    // ───────────────────────── layout preview ─────────────────────────
+
+    private bool CanPreview => IsIdle && !IsOpeningPreview;
+
+    /// <summary>Opens the live layout viewer with the current choices (again: reopens it with the new choices).</summary>
+    [RelayCommand(CanExecute = nameof(CanPreview))]
+    private async Task PreviewAsync()
+    {
+        if (_backend.Capabilities.LayoutPreviewUnavailable is { } reason)
+        {
+            await ShowAsync(new DialogViewModel("Layout preview isn't available", reason));
+            return;
+        }
+        IsOpeningPreview = true;
+        try
+        {
+            await _ready;
+            CollectSettings();
+            ScreenTarget? target;
+            try { target = Screen.BuildTarget(); }
+            catch (InvalidOperationException ex)
+            {
+                await ShowAsync(new DialogViewModel("Can't preview yet", ex.Message));
+                return;
+            }
+            var missing = await Task.Run(() => _backend.CheckPermissions(_settings));
+            if (missing.Count > 0)
+            {
+                foreach (var m in missing) Log(m);
+                if (!await ShowAsync(new DialogViewModel("Permission needed", string.Join("\n\n", missing), "Preview anyway", "Cancel"))) return;
+            }
+            await ClosePreviewAsync();
+            if (_closed) return;
+            var inputs = _backend.CreatePreviewInputs(target, _settings, Ffmpeg.Path, Log);
+            _preview = new LayoutPreviewViewModel(inputs, _settings.Cameras.Select(c => c.DeviceName).ToList(), _settings.PreviewLayout, Log, _post);
+            _shell.ShowPreview(_preview);
+        }
+        catch (Exception ex)
+        {
+            _preview?.Close();
+            Log("Preview failed: " + ex);
+            await ShowAsync(new DialogViewModel("The preview could not be opened", ex.Message));
+        }
+        finally { IsOpeningPreview = false; }
+    }
+
+    /// <summary>Closes the viewer and waits until its cameras and microphones are free again.</summary>
+    private async Task ClosePreviewAsync()
+    {
+        if (_preview is not { } preview) return;
+        _settings.PreviewLayout = preview.Selected.Layout.Id;
+        preview.Close();
+        await preview.Released; // also covers a viewer the user closed a moment ago
+        if (_preview == preview) _preview = null;
+    }
+
     // ───────────────────────── recording ─────────────────────────
 
     /// <summary>The global hotkey: same as the button, and like it ignored while a dialog is open.</summary>
@@ -206,7 +269,7 @@ public sealed partial class MainViewModel : ObservableObject
         if (Dialog is null && State != RecorderState.Starting && StartStopCommand.CanExecute(null)) StartStopCommand.Execute(null);
     }
 
-    private bool CanStartStop => State != RecorderState.Finishing;
+    private bool CanStartStop => State != RecorderState.Finishing && !IsOpeningPreview;
 
     // Concurrent, since pressing it while a start is still waiting (say, for a system picker) cancels that start.
     [RelayCommand(CanExecute = nameof(CanStartStop), AllowConcurrentExecutions = true)]
@@ -255,6 +318,7 @@ public sealed partial class MainViewModel : ObservableObject
                 }
             }
 
+            await ClosePreviewAsync().WaitAsync(cts.Token);
             _session = _backend.CreateSession(_settings, target, Ffmpeg.Path, Log);
             Log($"Starting session in {_session.Folder}");
             await _session.StartAsync(cts.Token);
@@ -410,9 +474,12 @@ public sealed partial class MainViewModel : ObservableObject
     {
         if (State == RecorderState.Idle)
         {
+            _closed = true;
             Ffmpeg.CancelDownload();
             CollectSettings();
             SaveSettings();
+            _preview?.Close();
+            _preview?.Released.Wait(3000); // so that no camera is left running
             return true;
         }
         if (!_closing) _ = CloseAfterSessionAsync();

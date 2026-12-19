@@ -1,3 +1,4 @@
+using ScreenRecorder.Core.Layout;
 using ScreenRecorder.Core.Mouse;
 using ScreenRecorder.Core.Session;
 using ScreenRecorder.Core.Video;
@@ -44,8 +45,16 @@ internal sealed class FakeBackend : IPlatformBackend
     public void OpenFolder(string path) => OpenedFolder = path;
     public IRecordingSession CreateSession(RecordingSettings settings, ScreenTarget? target, string? ffmpeg, Action<string> log)
     {
+        if (Preview is { Released: false }) throw new InvalidOperationException("The preview still holds the devices.");
         (Started, Target) = (settings, target);
         return Session;
+    }
+
+    public FakePreviewInputs? Preview { get; private set; }
+    public IPreviewInputs CreatePreviewInputs(ScreenTarget? target, RecordingSettings settings, string? ffmpeg, Action<string> log)
+    {
+        if (Preview is { Released: false }) throw new InvalidOperationException("The previous preview still holds the devices.");
+        return Preview = new FakePreviewInputs(settings.Cameras.Count);
     }
 
     public IScreenSource OpenScreen(ScreenCaptureRequest request, CancellationToken ct) => throw new NotSupportedException();
@@ -92,4 +101,64 @@ internal sealed class FakeSession : IRecordingSession
     ]);
 
     public void Dispose() => Disposed = true;
+}
+
+/// <summary>A desktop with a window on it, plain cameras and a speaking voice.</summary>
+internal sealed class FakePreviewInputs(int cameras) : IPreviewInputs
+{
+    private int _open;
+    public bool Released => Volatile.Read(ref _open) == 0;
+    public int OpenedCamera { get; private set; } = -1;
+    public int CameraCount => cameras;
+
+    public IPreviewPicture OpenScreen() => new Picture(this, "Screen", 960, 540, (x, y) =>
+        y < 24 ? new Rgb(40, 44, 54) : x is > 140 and < 820 && y is > 80 and < 460 ? (y < 110 ? new Rgb(210, 214, 222) : new Rgb(246, 247, 249)) : new Rgb(64, 96, 140));
+    public IPreviewPicture OpenCamera(int index)
+    {
+        OpenedCamera = index;
+        return new Picture(this, $"Camera {index + 1}", 640, 360, (x, y) =>
+            Math.Pow(x - 320, 2) + Math.Pow(y - 150, 2) < 5600 || Math.Pow((x - 320) / 1.4, 2) + Math.Pow(y - 370, 2) < 17000 ? new Rgb(226, 178, 140) : index == 0 ? new Rgb(92, 78, 120) : new Rgb(70, 110, 90));
+    }
+    public IReadOnlyList<IPreviewMicrophone> OpenMicrophones() => [new Microphone(this)];
+    public IDisposable? RaiseTimerResolution() => null;
+
+    private class Device : IDisposable
+    {
+        private readonly FakePreviewInputs _owner;
+        protected Device(FakePreviewInputs owner) => Interlocked.Increment(ref (_owner = owner)._open);
+        public string? Error => null;
+        public void Dispose()
+        {
+            Thread.Sleep(30); // releasing a real camera takes a while
+            Interlocked.Decrement(ref _owner._open);
+        }
+    }
+
+    private sealed class Picture : Device, IPreviewPicture
+    {
+        private readonly BgraImage _image;
+        public string Name { get; }
+        public int Width => _image.Width;
+        public int Height => _image.Height;
+
+        public Picture(FakePreviewInputs owner, string name, int width, int height, Func<int, int, Rgb> pixel) : base(owner)
+        {
+            (Name, _image) = (name, new BgraImage(width, height));
+            for (var i = 0; i < width * height; i++)
+            {
+                var c = pixel(i % width, i / width);
+                (_image.Pixels[i * 4], _image.Pixels[i * 4 + 1], _image.Pixels[i * 4 + 2]) = (c.B, c.G, c.R);
+            }
+        }
+
+        public void Start(CancellationToken ct) { }
+        public bool TryCopyLatest(Span<byte> destination) { _image.Pixels.CopyTo(destination); return true; }
+    }
+
+    private sealed class Microphone(FakePreviewInputs owner) : Device(owner), IPreviewMicrophone
+    {
+        private int _n;
+        public string Name => "Microphone (Shure MV7)";
+        public float TakePeak() => 0.08f + 0.25f * (float)Math.Abs(Math.Sin(_n++ * 0.35));
+    }
 }

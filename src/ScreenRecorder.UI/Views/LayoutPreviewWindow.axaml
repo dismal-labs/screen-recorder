@@ -1,0 +1,32 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:v="using:ScreenRecorder.UI.Views" xmlns:vm="using:ScreenRecorder.UI.ViewModels"
+        x:Class="ScreenRecorder.UI.Views.LayoutPreviewWindow" x:DataType="vm:LayoutPreviewViewModel"
+        Title="{Binding Title}" Width="1120" Height="800" MinWidth="640" MinHeight="460" WindowStartupLocation="CenterScreen"
+        RequestedThemeVariant="Dark">
+  <Grid RowDefinitions="*,Auto,Auto">
+    <Border Background="Black">
+      <v:PictureView Name="View" Read="{Binding Read}" AutomationProperties.Name="{Binding Title}" />
+    </Border>
+    <ListBox Grid.Row="1" Name="Strip" Classes="strip" Margin="8,8,8,0" ItemsSource="{Binding Tiles}" SelectedItem="{Binding Selected}"
+             AutomationProperties.Name="Layouts">
+      <ListBox.ItemsPanel>
+        <ItemsPanelTemplate><UniformGrid Rows="1" /></ItemsPanelTemplate>
+      </ListBox.ItemsPanel>
+      <ListBox.ItemTemplate>
+        <DataTemplate x:DataType="vm:LayoutTile">
+          <StackPanel Spacing="5">
+            <v:PictureView Height="80" Read="{Binding Read}" />
+            <TextBlock FontSize="12" TextAlignment="Center" TextTrimming="CharacterEllipsis">
+              <Run Text="{Binding Number, Mode=OneWay}" /><Run Text="  " /><Run Text="{Binding Layout.DisplayName, Mode=OneWay}" />
+            </TextBlock>
+          </StackPanel>
+        </DataTemplate>
+      </ListBox.ItemTemplate>
+    </ListBox>
+    <Grid Grid.Row="2" ColumnDefinitions="*,Auto" ColumnSpacing="16" MinHeight="32" Margin="16,8,16,10">
+      <TextBlock Classes="muted" VerticalAlignment="Center" Text="{Binding Status}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Status}" />
+      <ComboBox Grid.Column="1" Name="CameraBox" Width="220" ItemsSource="{Binding Cameras}" SelectedIndex="{Binding CameraIndex}"
+                IsVisible="{Binding HasCameraChoice}" AutomationProperties.Name="Camera" />
+    </Grid>
+  </Grid>
+</Window>

@@ -75,13 +75,14 @@
 
       <!-- Always there: status and the record button -->
       <Border Grid.Row="1" Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0" Padding="20,12">
-        <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="16">
+        <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="16">
           <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center" IsVisible="{Binding IsIdle}">
             <TextBlock Classes="muted" VerticalAlignment="Center" Text="{Binding StatusText}" AutomationProperties.LiveSetting="Polite" />
             <Button Content="Open folder" Command="{Binding OpenLastFolderCommand}" IsVisible="{Binding LastFolder, Converter={x:Static ObjectConverters.IsNotNull}}" />
           </StackPanel>
           <TextBlock Grid.Column="1" Classes="muted" FontSize="12" VerticalAlignment="Center" Text="Ctrl+Alt+R from anywhere" IsVisible="{Binding HasHotkey}" />
-          <Button Grid.Column="2" Classes="record" Command="{Binding StartStopCommand}" AutomationProperties.Name="{Binding RecordButtonText}">
+          <Button Grid.Column="2" Content="Preview layouts…" Padding="14,8" VerticalAlignment="Center" Command="{Binding PreviewCommand}" IsVisible="{Binding IsIdle}" />
+          <Button Grid.Column="3" Classes="record" Command="{Binding StartStopCommand}" AutomationProperties.Name="{Binding RecordButtonText}">
             <StackPanel Orientation="Horizontal" Spacing="10">
               <Panel Width="12" Height="12" VerticalAlignment="Center">
                 <Ellipse Fill="White" IsVisible="{Binding !IsRecording}" />

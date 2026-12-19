@@ -14,7 +14,7 @@ public class ScreenshotTests : UiTest
     /// <summary>Set SCREENSHOT_DIR to keep the pictures.</summary>
     private static readonly string? Dir = Environment.GetEnvironmentVariable("SCREENSHOT_DIR");
 
-    private static async Task Shoot(MainWindow w, string name)
+    private static async Task Shoot(Avalonia.Controls.Window w, string name)
     {
         for (var i = 0; i < 25; i++) // let transitions finish
         {
@@ -60,6 +60,11 @@ public class ScreenshotTests : UiTest
             vm.Page = vm.Screen;
             vm.Screen.Source = CaptureSourceKind.Region;
             await Shoot(w, $"{theme}-region");
+            vm.Cameras.Cameras[1].IsEnabled = true;
+            vm.PreviewCommand.Execute(null);
+            await Until(() => Viewer is not null && vm.PreviewCommand.CanExecute(null));
+            await Until(() => ((LayoutPreviewViewModel)Viewer!.DataContext!).Status.Contains("640x360"));
+            await Shoot(Viewer!, $"{theme}-preview");
             vm.StartStopCommand.Execute(null);
             await Until(() => vm.IsRecording);
             await Shoot(w, $"{theme}-recording");

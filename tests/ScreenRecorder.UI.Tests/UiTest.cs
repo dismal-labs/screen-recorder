@@ -47,6 +47,15 @@ public abstract class UiTest : IDisposable
         return true;
     }, CancellationToken.None);
 
+    /// <summary>The open layout viewer, if any.</summary>
+    protected static LayoutPreviewWindow? Viewer { get; private set; }
+
+    static UiTest() => Avalonia.Controls.Window.WindowOpenedEvent.AddClassHandler<LayoutPreviewWindow>((w, _) =>
+    {
+        Viewer = w;
+        w.Closed += (_, _) => Viewer = null;
+    });
+
     protected static async Task Until(Func<bool> condition)
     {
         for (var i = 0; i < 300; i++)
