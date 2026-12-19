@@ -2,7 +2,7 @@ using System.Diagnostics;
 using System.Text;
 using ScreenRecorder.Core.Video;
 
-namespace ScreenRecorder.App.Capture;
+namespace ScreenRecorder.Recording.Ffmpeg;
 
 /// <summary>Runs ffmpeg with optional stdin/stdout pipes and keeps the tail of stderr for error reports.</summary>
 public sealed class FfmpegProcess : IDisposable

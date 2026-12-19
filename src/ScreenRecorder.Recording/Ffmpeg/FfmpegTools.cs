@@ -1,11 +1,11 @@
 using ScreenRecorder.Core.Tools;
 
-namespace ScreenRecorder.App.Capture;
+namespace ScreenRecorder.Recording.Ffmpeg;
 
 /// <summary>Optional ffmpeg (only for the ffmpeg encoder presets and ffmpeg overlay codecs).</summary>
 public static class FfmpegTools
 {
-    /// <summary>Finds ffmpeg.exe: explicit setting, next to the app, the app's own download, then PATH. Null if absent.</summary>
+    /// <summary>Finds ffmpeg: explicit setting, next to the app, the app's own download, then PATH. Null if absent.</summary>
     public static string? Locate(string? configured) => FfmpegLocator.Locate(configured, AppContext.BaseDirectory);
 
     public static async Task<string> VersionAsync(string ffmpeg)

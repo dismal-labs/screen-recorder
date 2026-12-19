@@ -234,19 +234,38 @@ public class BgraScalerTests
 public class BuiltInPresetTests
 {
     [Fact]
-    public void DefaultIsBuiltInH264AndBuiltInsComeFirst()
+    public void BuiltInsComeFirstAndIdsAreUnique()
     {
-        Assert.Equal("mf-h264", EncoderPreset.Default.Id);
-        Assert.False(EncoderPreset.Default.RequiresFfmpeg);
-        Assert.Equal(EncoderBackend.MediaFoundation, EncoderPreset.Default.Backend);
         var firstFfmpeg = EncoderPreset.All.ToList().FindIndex(p => p.RequiresFfmpeg);
         Assert.All(EncoderPreset.All.Take(firstFfmpeg), p => Assert.True(p.IsBuiltIn));
         Assert.All(EncoderPreset.All.Skip(firstFfmpeg), p => Assert.True(p.RequiresFfmpeg));
         Assert.Equal(EncoderPreset.All.Count, EncoderPreset.All.Select(p => p.Id).Distinct().Count());
         Assert.Equal(EncoderBackend.PngMov, EncoderPreset.ById("png").Backend);
-        Assert.Equal(BuiltInCodec.Hevc, EncoderPreset.ById("mf-hevc").Codec);
-        Assert.False(EncoderPreset.ById("mf-h264-sw").AllowHardware);
-        Assert.Equal("mf-h264", EncoderPreset.ById("no-such-preset").Id);
+    }
+
+    [Theory]
+    [InlineData(DesktopPlatform.Windows, true, "mf-h264")]
+    [InlineData(DesktopPlatform.Windows, false, "mf-h264")]
+    [InlineData(DesktopPlatform.MacOS, false, "vt-h264")]
+    [InlineData(DesktopPlatform.Linux, true, "x264")]
+    [InlineData(DesktopPlatform.Linux, false, "png")]
+    public void DefaultPerPlatform(DesktopPlatform platform, bool ffmpeg, string id)
+    {
+        var p = EncoderPreset.DefaultFor(platform, ffmpeg);
+        Assert.Equal(id, p.Id);
+        Assert.Contains(p, EncoderPreset.For(platform));
+        if (!ffmpeg) Assert.False(p.RequiresFfmpeg);
+    }
+
+    [Fact]
+    public void PresetsAreLimitedToTheirPlatform()
+    {
+        Assert.All(EncoderPreset.For(DesktopPlatform.Linux), p => Assert.NotEqual(EncoderBackend.Native, p.Backend));
+        Assert.DoesNotContain(EncoderPreset.For(DesktopPlatform.MacOS), p => p.Id.StartsWith("mf-") || p.Id.Contains("nvenc"));
+        Assert.DoesNotContain(EncoderPreset.For(DesktopPlatform.Windows), p => p.Id.StartsWith("vt-"));
+        // Settings copied from another OS fall back to this one's default.
+        Assert.Equal(EncoderPreset.Default, EncoderPreset.ById(OperatingSystem.IsWindows() ? "vt-h264" : "mf-h264"));
+        Assert.Equal(EncoderPreset.Default, EncoderPreset.ById("no-such-preset"));
     }
 
     [Fact]
@@ -255,13 +274,14 @@ public class BuiltInPresetTests
         var x264 = EncoderPreset.ById("x264");
         Assert.EndsWith("[needs ffmpeg]", x264.DisplayNameFor(false));
         Assert.Equal(x264.DisplayName, x264.DisplayNameFor(true));
-        Assert.Equal(EncoderPreset.Default.DisplayName, EncoderPreset.Default.DisplayNameFor(false));
+        var png = EncoderPreset.ById("png");
+        Assert.Equal(png.DisplayName, png.DisplayNameFor(false));
     }
 
     [Fact]
     public void BitrateScalesWithPixelsAndIsClamped()
     {
-        var p = EncoderPreset.Default;
+        var p = EncoderPreset.DefaultFor(DesktopPlatform.Windows);
         Assert.Equal((long)(0.15 * 1920 * 1080 * 60), p.BitrateFor(1920, 1080, 60));
         Assert.Equal(4_000_000, p.BitrateFor(320, 240, 15));
         Assert.Equal(200_000_000, p.BitrateFor(7680, 4320, 120));
@@ -271,7 +291,8 @@ public class BuiltInPresetTests
     public void ValidationReportsFfmpegPresetsOnlyWhenFfmpegIsMissing()
     {
         var s = new RecordingSettings();
-        Assert.Equal("mf-h264", s.Screen.EncoderPreset);
+        Assert.Equal(EncoderPreset.Default.Id, s.Screen.EncoderPreset);
+        s.Screen.EncoderPreset = "png";
         Assert.Equal(OverlayCodec.PngBuiltin, s.Mouse.OverlayCodec);
         Assert.Empty(s.Validate(ffmpegAvailable: false));
 
