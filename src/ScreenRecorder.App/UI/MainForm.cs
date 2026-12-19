@@ -123,6 +123,24 @@ public sealed class MainForm : Form
         return p;
     }
 
+    /// <summary>
+    /// Lays out option buttons with their controls in one shared container, so WinForms treats them as a single
+    /// radio group (only one can be selected).
+    /// </summary>
+    private static TableLayoutPanel SourceGroup(params (RadioButton? Option, Control Controls)[] rows)
+    {
+        var t = new TableLayoutPanel { AutoSize = true, ColumnCount = 2, Margin = new Padding(0), Padding = new Padding(0) };
+        t.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        t.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        foreach (var (option, controls) in rows)
+        {
+            if (option is not null) t.Controls.Add(option);
+            else t.Controls.Add(new Label { AutoSize = true });
+            t.Controls.Add(controls);
+        }
+        return t;
+    }
+
     private static GroupBox Group(string title, params Control[] rows)
     {
         var stack = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, AutoSize = true, WrapContents = false, Dock = DockStyle.Fill };
@@ -144,10 +162,11 @@ public sealed class MainForm : Form
 
         var screen = Group("Screen video",
             _chkScreen,
-            Row(_rbMonitor, _cboMonitor),
-            Row(_rbWindow, _cboWindow, _btnRefreshWindows),
-            Row(_rbRegion, _btnSelectRegion, L("X"), _numX, L("Y"), _numY),
-            Row(L("            W"), _numW, L("H"), _numH),
+            SourceGroup(
+                (_rbMonitor, Row(_cboMonitor)),
+                (_rbWindow, Row(_cboWindow, _btnRefreshWindows)),
+                (_rbRegion, Row(_btnSelectRegion, L("X"), _numX, L("Y"), _numY)),
+                (null, Row(L("W"), _numW, L("H"), _numH))),
             Row(L("Frame rate"), _cboFps, L("fps")),
             Row(L("Encoder"), _cboEncoder),
             Row(L("Cursor"), _cboCursor),

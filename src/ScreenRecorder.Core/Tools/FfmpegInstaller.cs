@@ -11,10 +11,16 @@ namespace ScreenRecorder.Core.Tools;
 /// </summary>
 public static partial class FfmpegInstaller
 {
-    public sealed record Source(string Name, string ZipUrl, string ChecksumUrl, string ZipFileName);
+    /// <summary>
+    /// A download source. Either a direct zip URL plus checksum-file URL, or (when <see cref="GitHubRepo"/> is set) the
+    /// latest GitHub release of that repo: the asset whose name matches <see cref="ZipFileName"/> as a regex, verified
+    /// against the SHA-256 digest GitHub publishes for it. GitHub serves from a fast CDN; gyan.dev is often throttled.
+    /// </summary>
+    public sealed record Source(string Name, string ZipUrl, string ChecksumUrl, string ZipFileName, string? GitHubRepo = null);
 
     public static readonly IReadOnlyList<Source> Sources =
     [
+        new("GitHub (gyan.dev builds)", "", "", @"^ffmpeg-[\d.]+-essentials_build\.zip$", GitHubRepo: "GyanD/codexffmpeg"),
         new("gyan.dev (release essentials)",
             "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip",
             "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip.sha256",
@@ -85,25 +91,30 @@ public static partial class FfmpegInstaller
             var tmpZip = Path.Combine(Path.GetTempPath(), $"screenrecorder-ffmpeg-{Guid.NewGuid():N}.zip");
             try
             {
-                status?.Report($"Getting checksum from {src.Name}: {src.ChecksumUrl}");
-                string checksumText;
-                using (var cts = CancellationTokenSource.CreateLinkedTokenSource(ct))
+                string zipUrl, expected;
+                if (src.GitHubRepo is { } repo)
                 {
-                    cts.CancelAfter(TimeSpan.FromSeconds(30));
-                    using var resp = await http.GetAsync(src.ChecksumUrl, cts.Token).ConfigureAwait(false);
-                    if (!resp.IsSuccessStatusCode)
-                        throw new HttpRequestException($"checksum request returned HTTP {(int)resp.StatusCode} {resp.ReasonPhrase}");
-                    checksumText = await resp.Content.ReadAsStringAsync(cts.Token).ConfigureAwait(false);
+                    var api = $"https://api.github.com/repos/{repo}/releases/latest";
+                    status?.Report($"Looking up the latest release of {repo}");
+                    var json = await GetTextAsync(http, api, ct).ConfigureAwait(false);
+                    (zipUrl, expected) = PickGitHubAsset(json, src.ZipFileName)
+                        ?? throw new InvalidDataException("no matching asset with a SHA-256 digest in the latest release");
                 }
-                var expected = ParseSha256(checksumText, src.ZipFileName)
+                else
+                {
+                    status?.Report($"Getting checksum from {src.Name}: {src.ChecksumUrl}");
+                    var checksumText = await GetTextAsync(http, src.ChecksumUrl, ct).ConfigureAwait(false);
+                    zipUrl = src.ZipUrl;
+                    expected = ParseSha256(checksumText, src.ZipFileName)
                                ?? throw new InvalidDataException("no checksum for " + src.ZipFileName + " in the checksum file");
+                }
                 status?.Report($"Expected SHA-256 {expected[..16]}…");
 
-                status?.Report($"Downloading {src.ZipUrl}");
+                status?.Report($"Downloading {zipUrl}");
                 using (var stall = CancellationTokenSource.CreateLinkedTokenSource(ct))
                 {
                     stall.CancelAfter(TimeSpan.FromSeconds(60));   // until response headers arrive
-                    using var resp = await http.GetAsync(src.ZipUrl, HttpCompletionOption.ResponseHeadersRead, stall.Token).ConfigureAwait(false);
+                    using var resp = await http.GetAsync(zipUrl, HttpCompletionOption.ResponseHeadersRead, stall.Token).ConfigureAwait(false);
                     if (!resp.IsSuccessStatusCode)
                         throw new HttpRequestException($"download returned HTTP {(int)resp.StatusCode} {resp.ReasonPhrase}");
                     long? total = resp.Content.Headers.ContentLength;
@@ -157,6 +168,38 @@ public static partial class FfmpegInstaller
             }
         }
         throw new InvalidOperationException("Could not download ffmpeg:\n" + string.Join("\n", errors));
+    }
+
+    private static async Task<string> GetTextAsync(HttpClient http, string url, CancellationToken ct)
+    {
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        cts.CancelAfter(TimeSpan.FromSeconds(30));
+        using var req = new HttpRequestMessage(HttpMethod.Get, url);
+        if (url.StartsWith("https://api.github.com/", StringComparison.Ordinal))
+            req.Headers.Accept.ParseAdd("application/vnd.github+json");
+        using var resp = await http.SendAsync(req, cts.Token).ConfigureAwait(false);
+        if (!resp.IsSuccessStatusCode)
+            throw new HttpRequestException($"{url} returned HTTP {(int)resp.StatusCode} {resp.ReasonPhrase}");
+        return await resp.Content.ReadAsStringAsync(cts.Token).ConfigureAwait(false);
+    }
+
+    /// <summary>From a GitHub "latest release" JSON, the download URL and SHA-256 of the first asset matching the regex.</summary>
+    public static (string Url, string Sha256)? PickGitHubAsset(string releaseJson, string assetNamePattern)
+    {
+        using var doc = System.Text.Json.JsonDocument.Parse(releaseJson);
+        if (!doc.RootElement.TryGetProperty("assets", out var assets)) return null;
+        var rx = new Regex(assetNamePattern, RegexOptions.IgnoreCase);
+        foreach (var a in assets.EnumerateArray())
+        {
+            var name = a.GetProperty("name").GetString() ?? "";
+            if (!rx.IsMatch(name)) continue;
+            var digest = a.TryGetProperty("digest", out var d) ? d.GetString() : null;
+            var url = a.GetProperty("browser_download_url").GetString();
+            if (url is null || digest is null || !digest.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase)) continue;
+            var hash = digest[7..].ToLowerInvariant();
+            if (HashRegex().IsMatch(hash) && hash.Length == 64) return (url, hash);
+        }
+        return null;
     }
 
     [GeneratedRegex("^[0-9a-fA-F]{64}")]

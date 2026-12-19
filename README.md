@@ -19,7 +19,7 @@ Each video track has its own frame rate (e.g. screen at 60 fps, webcam at 30 fps
 
 * Windows 10 2004 (build 19041) or later. Windows 11 is needed to hide the yellow capture border.
 * **Nothing else.** Encoding (H.264/HEVC through Windows Media Foundation, PNG lossless), cameras and the cursor overlay are built in. On Windows N/KN editions install the *Media Feature Pack* for Media Foundation.
-* **ffmpeg is optional.** It only adds the ffmpeg presets (x264, NVENC/QSV/AMF via ffmpeg, ProRes, FFV1) and the ProRes/Animation overlay codecs. *Output → Download ffmpeg* fetches the official build from gyan.dev (falling back to BtbN's GitHub builds), verifies the published SHA-256 and installs it into `%LOCALAPPDATA%\ScreenRecorder\ffmpeg`. A copy next to `ScreenRecorder.exe`, on PATH (`winget install Gyan.FFmpeg`) or set under *Output* also works. Without ffmpeg those presets are shown as *[needs ffmpeg]*.
+* **ffmpeg is optional.** It only adds the ffmpeg presets (x264, NVENC/QSV/AMF via ffmpeg, ProRes, FFV1) and the ProRes/Animation overlay codecs. *Output → Download ffmpeg* fetches the gyan.dev build from its GitHub releases (fast CDN), falling back to gyan.dev itself and BtbN's builds,, verifies the published SHA-256 and installs it into `%LOCALAPPDATA%\ScreenRecorder\ffmpeg`. A copy next to `ScreenRecorder.exe`, on PATH (`winget install Gyan.FFmpeg`) or set under *Output* also works. Without ffmpeg those presets are shown as *[needs ffmpeg]*.
 * To build: .NET 10 SDK (`publish.ps1`). Building also works from Linux/macOS (`EnableWindowsTargeting`).
 
 ## Using it

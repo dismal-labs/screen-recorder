@@ -155,3 +155,74 @@ public class FfmpegInstallerStallTests
 
     private sealed class Sync(Action<string> a) : IProgress<string> { public void Report(string v) => a(v); }
 }
+
+public class FfmpegGitHubSourceTests
+{
+    private const string Release = """
+    {"tag_name":"9.1","assets":[
+      {"name":"ffmpeg-9.1-full_build.zip","browser_download_url":"https://x/full.zip","digest":"sha256:1111111111111111111111111111111111111111111111111111111111111111"},
+      {"name":"ffmpeg-9.1-essentials_build.7z","browser_download_url":"https://x/ess.7z","digest":"sha256:2222222222222222222222222222222222222222222222222222222222222222"},
+      {"name":"ffmpeg-9.1-essentials_build.zip","browser_download_url":"https://x/ess.zip","digest":"sha256:B9BBBB3ACECE000CBEEC994F856649354E52C773807841E78908374B24D658FD"}]}
+    """;
+
+    [Fact]
+    public void PicksEssentialsZipAndDigest()
+    {
+        var pattern = FfmpegInstaller.Sources[0].ZipFileName;
+        Assert.Equal("GyanD/codexffmpeg", FfmpegInstaller.Sources[0].GitHubRepo);
+        var pick = FfmpegInstaller.PickGitHubAsset(Release, pattern);
+        Assert.Equal(("https://x/ess.zip", "b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd"), pick);
+    }
+
+    [Fact]
+    public void NoDigestMeansNoPick()
+    {
+        Assert.Null(FfmpegInstaller.PickGitHubAsset("""{"assets":[{"name":"ffmpeg-9.1-essentials_build.zip","browser_download_url":"u"}]}""",
+            FfmpegInstaller.Sources[0].ZipFileName));
+    }
+
+    [Fact]
+    public async Task InstallsFromGitHubRelease()
+    {
+        var zip = TestZip();
+        var hash = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(zip));
+        var json = "{\"assets\":[{\"name\":\"ffmpeg-9.1-essentials_build.zip\",\"browser_download_url\":\"https://dl/f.zip\",\"digest\":\"sha256:" + hash + "\"}]}";
+        var handler = new MapHandler(new()
+        {
+            ["https://api.github.com/repos/o/r/releases/latest"] = System.Text.Encoding.UTF8.GetBytes(json),
+            ["https://dl/f.zip"] = zip,
+        });
+        var dir = Directory.CreateTempSubdirectory("ffgh-").FullName;
+        try
+        {
+            var exe = await FfmpegInstaller.InstallAsync(new HttpClient(handler), dir,
+                sources: [new("gh", "", "", FfmpegInstaller.Sources[0].ZipFileName, GitHubRepo: "o/r")]);
+            Assert.Equal("FFMPEG", File.ReadAllText(exe));
+            Assert.Contains(handler.AcceptHeaders, h => h.Contains("vnd.github"));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    private static byte[] TestZip()
+    {
+        using var ms = new MemoryStream();
+        using (var z = new System.IO.Compression.ZipArchive(ms, System.IO.Compression.ZipArchiveMode.Create, true))
+        {
+            using var w = new StreamWriter(z.CreateEntry("ffmpeg-9.1-essentials_build/bin/ffmpeg.exe").Open());
+            w.Write("FFMPEG");
+        }
+        return ms.ToArray();
+    }
+
+    private sealed class MapHandler(Dictionary<string, byte[]> files) : HttpMessageHandler
+    {
+        public List<string> AcceptHeaders { get; } = [];
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage r, CancellationToken ct)
+        {
+            AcceptHeaders.Add(r.Headers.Accept.ToString());
+            return Task.FromResult(files.TryGetValue(r.RequestUri!.ToString(), out var b)
+                ? new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new ByteArrayContent(b) }
+                : new HttpResponseMessage(System.Net.HttpStatusCode.NotFound));
+        }
+    }
+}
