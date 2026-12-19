@@ -4,11 +4,13 @@ using System.Globalization;
 using ScreenRecorder.Core.Mouse;
 using ScreenRecorder.Core.Overlay;
 using ScreenRecorder.Core.Session;
+using ScreenRecorder.Core.Timing;
 using ScreenRecorder.Core.Video;
 using ScreenRecorder.Recording;
 
 const string Usage = """
     sr-smoke list
+    sr-smoke encode <folder>      (a synthetic clip through every built-in encoder)
     sr-smoke record [--seconds 3] [--fps 30] [--screen monitor|window:<title part>|region:x,y,w,h|none]
                     [--encoder <preset id>] [--cursor] [--system-audio] [--mic] [--camera] [--no-mouse]
                     [--raw-moves] [--overlay] [--out <folder>]
@@ -37,6 +39,46 @@ if (args is ["list"])
     Section("Cameras", backend.Cameras);
     Section("Encoders", () => backend.EncoderPresets.Select(p => $"{p.Id}: {p.DisplayNameFor(ffmpeg is not null)}").ToList());
     return 0;
+}
+if (args is ["encode", var dir])
+{
+    Directory.CreateDirectory(dir);
+    const int w = 1280, h = 720, frames = 90;
+    var rate = FrameRate.Parse("29.97");
+    bool ok = true;
+    foreach (var preset in backend.EncoderPresets.Where(p => p.Backend != EncoderBackend.Ffmpeg))
+    {
+        var path = Path.Combine(dir, $"{preset.Id}.mov");
+        try
+        {
+            var job = new MovOutputJob(w, h, rate, Timecode.FromSeconds(3600, rate, dropFrame: false), DateTime.UtcNow, preset.Id, path);
+            if (preset.Backend == EncoderBackend.Native) backend.ProbeNativeEncoder(job, preset, Log);
+            using var sink = preset.Backend == EncoderBackend.Native ? backend.CreateNativeEncoder(job, preset, Log) : new PngMovFrameSink(job, alpha: false);
+            sink.Start();
+            // Colour bars (checkable after decoding) with a moving white block.
+            var frame = new byte[w * h * 4];
+            for (int n = 0; n < frames; n++)
+            {
+                for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++)
+                {
+                    int bar = x * 4 / w, o = (y * w + x) * 4;
+                    bool block = y is >= 600 and < 664 && x >= n * 8 && x < n * 8 + 64;
+                    frame[o] = (byte)(block || bar == 2 ? 255 : 0);     // B
+                    frame[o + 1] = (byte)(block || bar == 1 ? 255 : 0); // G
+                    frame[o + 2] = (byte)(block || bar == 0 ? 255 : 0); // R
+                    if (bar == 3 && !block) frame[o] = frame[o + 1] = frame[o + 2] = 128;
+                    frame[o + 3] = 255;
+                }
+                sink.WriteFrame(frame);
+            }
+            bool done = sink.Complete(TimeSpan.FromSeconds(60)) && sink.Error is null && sink.FramesEncoded == frames;
+            ok &= done;
+            Log($"{(done ? "OK" : "FAILED")}  {preset.Id}: {sink.Description}, {sink.FramesEncoded} of {frames} frames, {new FileInfo(path).Length} bytes {sink.Error}");
+        }
+        catch (Exception ex) { ok = false; Log($"FAILED  {preset.Id}: {ex.Message}"); }
+    }
+    return ok ? 0 : 1;
 }
 if (args.Length == 0 || args[0] != "record") { Console.WriteLine(Usage); return 2; }
 
