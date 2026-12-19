@@ -66,6 +66,18 @@ public sealed partial class ScreenViewModel(IPlatformBackend backend, IShell she
         _ => Monitor is null ? "No monitor" : $"{Monitor.Name}, {FrameRate} fps",
     };
 
+    public override IReadOnlyList<string> Details => !IsEnabled ? ["Not recorded"] :
+    [
+        Source switch
+        {
+            CaptureSourceKind.Window => Window is null ? "No window chosen" : $"Window: {Window.Name}",
+            CaptureSourceKind.Region => $"Region: {RegionWidth} × {RegionHeight} at {RegionX}, {RegionY}",
+            _ => Monitor is null ? "No monitor" : $"{Monitor.Name}  {Monitor.Detail}".TrimEnd(),
+        },
+        $"{FrameRate} fps, {Encoder?.ShortName}",
+        BurnInCursor ? "Cursor burned into the video" : "Cursor left out of the video",
+    ];
+
     partial void OnSourceChanged(CaptureSourceKind value)
     {
         // Open windows change all the time, so list them again when the user turns to them.

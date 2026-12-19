@@ -23,6 +23,17 @@ public sealed partial class OutputViewModel(IPlatformBackend backend, IShell she
 
     public override string Summary => string.IsNullOrWhiteSpace(Folder) ? "No folder chosen" : Folder.TrimEnd('/', '\\').Split('/', '\\')[^1];
 
+    public override IReadOnlyList<string> Details
+    {
+        get
+        {
+            var lines = new List<string> { string.IsNullOrWhiteSpace(Folder) ? "No folder chosen" : Folder };
+            if (!string.IsNullOrWhiteSpace(Project)) lines.Add($"Project: {Project}");
+            lines.Add(WriteOtio ? "With an editor timeline" : "No editor timeline");
+            return lines;
+        }
+    }
+
     [RelayCommand]
     private async Task BrowseAsync()
     {

@@ -19,8 +19,11 @@ public sealed partial class MainViewModel : ObservableObject
     private IRecordingSession? _session;
     private CancellationTokenSource? _startCts;
     private Task _ready = Task.CompletedTask;
+    private readonly Action<Action> _post;
+    private bool _overviewQueued;
     private bool _closing;
 
+    public OverviewViewModel Overview { get; }
     public ScreenViewModel Screen { get; }
     public CamerasViewModel Cameras { get; }
     public AudioViewModel Audio { get; }
@@ -76,8 +79,13 @@ public sealed partial class MainViewModel : ObservableObject
         Mouse = new MouseViewModel(Catalog);
         Timecode = new TimecodeViewModel();
         Output = new OutputViewModel(backend, shell, Ffmpeg);
-        Pages = [Screen, Cameras, Audio, Mouse, Timecode, Output, Activity];
-        Page = Screen;
+        IReadOnlyList<PageViewModel> setup = [Screen, Cameras, Audio, Mouse, Timecode, Output];
+        Overview = new OverviewViewModel(setup, p => Page = p);
+        Pages = [Overview, .. setup, Activity];
+        Page = Overview;
+        _post = post;
+        foreach (var p in setup) p.PropertyChanged += (_, _) => QueueOverview();
+        Ffmpeg.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(FfmpegViewModel.IsInstalled)) QueueOverview(); };
     }
 
     private void Log(string message) => Activity.Log(message);
@@ -95,6 +103,39 @@ public sealed partial class MainViewModel : ObservableObject
         Log($"ScreenRecorder {Core.AppVersion.Display} started on {_backend.Name} (log file: {Activity.LogFile}).");
         foreach (var note in _backend.Capabilities.Notes) Log(note);
         await Task.WhenAll(SetUpEncodersAsync(), Screen.RefreshAsync(), Audio.RefreshAsync(), Cameras.RefreshAsync());
+        _devicesListed = true;
+        QueueOverview();
+    }
+
+    // Once per batch of changes, and not before the devices are known: until then everything looks missing.
+    private bool _devicesListed;
+    private void QueueOverview()
+    {
+        if (!_devicesListed || _overviewQueued) return;
+        _overviewQueued = true;
+        _post(() =>
+        {
+            _overviewQueued = false;
+            if (IsIdle) UpdateOverview();
+        });
+    }
+
+    private void UpdateOverview()
+    {
+        var s = new RecordingSettings();
+        foreach (var p in Pages) p.Save(s);
+        Overview.Problems = FindProblems(s, out _);
+        Overview.TrackCount = (s.Screen.Enabled ? 1 : 0) + s.Cameras.Count + s.Audio.Devices.Count + (s.Screen.Enabled && s.Mouse.Enabled ? 1 : 0);
+    }
+
+    private List<string> FindProblems(RecordingSettings s, out ScreenTarget? target)
+    {
+        var problems = s.Validate(ffmpegAvailable: Ffmpeg.IsInstalled);
+        target = null;
+        try { target = Screen.BuildTarget(); }
+        catch (InvalidOperationException ex) { problems.Add(ex.Message); }
+        if (string.IsNullOrWhiteSpace(s.OutputFolder)) problems.Add("Choose an output folder.");
+        return problems;
     }
 
     private async Task SetUpEncodersAsync()
@@ -195,11 +236,7 @@ public sealed partial class MainViewModel : ObservableObject
             await _ready.WaitAsync(cts.Token); // the hotkey can be pressed while devices are still being listed
             await Ffmpeg.DetectIfChangedAsync();
             CollectSettings();
-            var errors = _settings.Validate(ffmpegAvailable: Ffmpeg.IsInstalled);
-            ScreenTarget? target = null;
-            try { target = Screen.BuildTarget(); }
-            catch (InvalidOperationException ex) { errors.Add(ex.Message); }
-            if (string.IsNullOrWhiteSpace(_settings.OutputFolder)) errors.Add("Choose an output folder.");
+            var errors = FindProblems(_settings, out var target);
             if (errors.Count > 0)
             {
                 State = RecorderState.Idle;

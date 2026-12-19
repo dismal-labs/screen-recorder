@@ -110,6 +110,15 @@ public sealed partial class CamerasViewModel(IPlatformBackend backend, EncoderCa
         }
     }
 
+    public override IReadOnlyList<string> Details
+    {
+        get
+        {
+            var on = Cameras.Where(c => c.IsEnabled).Select(c => $"{c.Name}: {c.Width} × {c.Height}, {c.FrameRate} fps, {c.Encoder?.ShortName}").ToList();
+            return on.Count > 0 ? on : ["Not recorded"];
+        }
+    }
+
     [RelayCommand]
     public async Task RefreshAsync()
     {
@@ -127,7 +136,7 @@ public sealed partial class CamerasViewModel(IPlatformBackend backend, EncoderCa
                     var saved = _saved.FirstOrDefault(c => c.SymbolicLink == d.Id)
                                 ?? _saved.FirstOrDefault(c => string.IsNullOrEmpty(c.SymbolicLink) && c.DeviceName == d.Name);
                     existing = new CameraViewModel(d, saved ?? new CameraSettings(), saved is not null, catalog, backend, log);
-                    existing.PropertyChanged += (_, _) => OnPropertyChanged(nameof(Summary));
+                    existing.PropertyChanged += (_, _) => RefreshSummary();
                 }
                 list.Add(existing);
             }

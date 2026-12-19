@@ -17,6 +17,12 @@ public sealed partial class MouseViewModel(EncoderCatalog catalog) : PageViewMod
 
     public override string Summary => !IsEnabled ? "Off" : RenderOverlay ? "Track and cursor video" : "Track only";
 
+    public override IReadOnlyList<string> Details => !IsEnabled ? ["Not recorded"] :
+    [
+        SampleRateHz > 0 ? $"{SampleRateHz} positions per second, clicks and scrolling" : "Clicks and scrolling only",
+        RenderOverlay ? $"Cursor video: {OverlayCodec?.ShortName}" + (OverlayClicks ? ", with click ripples" : "") : "No cursor video",
+    ];
+
     public override void Load(RecordingSettings s)
     {
         var m = s.Mouse;

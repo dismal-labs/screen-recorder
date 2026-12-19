@@ -10,6 +10,8 @@ public abstract partial class PageViewModel(string title, string icon) : Observa
     /// <summary>Resource key of the sidebar icon.</summary>
     public string Icon { get; } = icon;
     public abstract string Summary { get; }
+    /// <summary>The choices in words, one line each, for the overview.</summary>
+    public abstract IReadOnlyList<string> Details { get; }
 
     public virtual void Load(RecordingSettings s) { }
     public virtual void Save(RecordingSettings s) { }
@@ -17,7 +19,13 @@ public abstract partial class PageViewModel(string title, string icon) : Observa
     protected override void OnPropertyChanged(System.ComponentModel.PropertyChangedEventArgs e)
     {
         base.OnPropertyChanged(e);
-        if (e.PropertyName != nameof(Summary)) base.OnPropertyChanged(new System.ComponentModel.PropertyChangedEventArgs(nameof(Summary)));
+        if (e.PropertyName is not (nameof(Summary) or nameof(Details))) RefreshSummary();
+    }
+
+    protected void RefreshSummary()
+    {
+        OnPropertyChanged(nameof(Summary));
+        OnPropertyChanged(nameof(Details));
     }
 
     public override string ToString() => Title; // screen readers

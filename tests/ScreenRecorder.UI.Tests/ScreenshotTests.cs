@@ -46,14 +46,20 @@ public class ScreenshotTests : UiTest
             var vm = w.ViewModel;
             foreach (var page in vm.Pages)
             {
+                // The Windows encoders only validate elsewhere with ffmpeg; the Output page is shown without it.
+                Backend.Ffmpeg = page == vm.Output ? null : "/ffmpeg";
+                await vm.Ffmpeg.DetectAsync();
                 vm.Page = page;
                 await Shoot(w, $"{theme}-{page.Title.ToLowerInvariant()}");
             }
+            vm.Page = vm.Overview;
+            vm.Output.Folder = "";
+            await Until(() => vm.Overview.HasProblems);
+            await Shoot(w, $"{theme}-overview-problem");
+            vm.Output.Folder = settings.OutputFolder;
             vm.Page = vm.Screen;
             vm.Screen.Source = CaptureSourceKind.Region;
             await Shoot(w, $"{theme}-region");
-            Backend.Ffmpeg = "/ffmpeg"; // the Windows encoders don't validate elsewhere without it
-            await vm.Ffmpeg.DetectAsync();
             vm.StartStopCommand.Execute(null);
             await Until(() => vm.IsRecording);
             await Shoot(w, $"{theme}-recording");

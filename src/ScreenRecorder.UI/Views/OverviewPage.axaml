@@ -1,0 +1,45 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:v="using:ScreenRecorder.UI.Views" xmlns:vm="using:ScreenRecorder.UI.ViewModels"
+             x:Class="ScreenRecorder.UI.Views.OverviewPage" x:DataType="vm:OverviewViewModel">
+  <StackPanel Spacing="12">
+    <Border Classes="group" Padding="16,14" IsVisible="{Binding HasProblems}" BorderBrush="{DynamicResource DangerTextBrush}">
+      <StackPanel Spacing="6">
+        <TextBlock Text="Before you can record" FontWeight="SemiBold" />
+        <ItemsControl ItemsSource="{Binding Problems}">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate><StackPanel Spacing="6" /></ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="x:String">
+              <TextBlock Classes="danger" Text="{Binding}" TextWrapping="Wrap" />
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </StackPanel>
+    </Border>
+
+    <Border Classes="group">
+      <ItemsControl ItemsSource="{Binding Pages}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:PageViewModel">
+            <Button Classes="link" Command="{Binding $parent[v:MainWindow].ViewModel.Overview.OpenCommand}" CommandParameter="{Binding}"
+                    AutomationProperties.Name="{Binding Title, StringFormat='Edit {0}'}" AutomationProperties.HelpText="{Binding Summary}">
+              <Grid ColumnDefinitions="Auto,120,*,Auto" ColumnSpacing="14">
+                <Path Classes="icon" Data="{Binding Icon, Converter={x:Static v:Converters.Icon}}" VerticalAlignment="Top" />
+                <TextBlock Grid.Column="1" Text="{Binding Title}" FontWeight="SemiBold" />
+                <ItemsControl Grid.Column="2" ItemsSource="{Binding Details}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="x:String">
+                      <TextBlock Text="{Binding}" TextTrimming="CharacterEllipsis" LineHeight="21" />
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <Path Grid.Column="3" Classes="icon chevron" Data="{StaticResource IconChevron}" />
+              </Grid>
+            </Button>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </Border>
+  </StackPanel>
+</UserControl>

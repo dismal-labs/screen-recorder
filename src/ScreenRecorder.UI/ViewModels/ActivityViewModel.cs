@@ -17,6 +17,7 @@ public sealed class ActivityViewModel : PageViewModel
     public ObservableCollection<string> Lines { get; } = [];
     public string LogFile => _logFile;
     public override string Summary => "Log";
+    public override IReadOnlyList<string> Details => [];
 
     /// <summary>Callable from any thread.</summary>
     public void Log(string message)

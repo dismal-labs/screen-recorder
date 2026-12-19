@@ -21,6 +21,12 @@ public sealed partial class TimecodeViewModel() : PageViewModel("Timecode", "Ico
 
     public override string Summary => IsCustom ? $"From {CustomStart}" : IsTimeOfDay ? "Time of day" : "From zero";
 
+    public override IReadOnlyList<string> Details =>
+    [
+        (IsCustom ? $"Starts at {CustomStart}" : IsTimeOfDay ? AlignToSecond ? "Time of day, starting on a whole second" : "Time of day" : "Starts at 00:00:00:00")
+            + (DropFrame ? ", drop-frame" : ""),
+    ];
+
     public override void Load(RecordingSettings s)
     {
         Mode = (int)s.Timecode.Mode;

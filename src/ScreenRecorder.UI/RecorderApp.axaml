@@ -57,6 +57,8 @@
       <FontFamily x:Key="MonoFont">Cascadia Mono, Consolas, Menlo, DejaVu Sans Mono, monospace</FontFamily>
 
       <!-- 24 × 24 line icons, drawn with a stroke -->
+      <StreamGeometry x:Key="IconOverview">M3,3 H10 V12 H3 Z M14,3 H21 V8 H14 Z M14,12 H21 V21 H14 Z M3,16 H10 V21 H3 Z</StreamGeometry>
+      <StreamGeometry x:Key="IconChevron">M9,5 L16,12 L9,19</StreamGeometry>
       <StreamGeometry x:Key="IconScreen">M3,4 H21 V16 H3 Z M8,20 H16 M12,16 V20</StreamGeometry>
       <StreamGeometry x:Key="IconCamera">M2,6 H16 V18 H2 Z M16,10.5 L22,7 V17 L16,13.5</StreamGeometry>
       <StreamGeometry x:Key="IconAudio">M9,5 A3,3 0 0 1 15,5 V11 A3,3 0 0 1 9,11 Z M5,11 A7,7 0 0 0 19,11 M12,18 V22</StreamGeometry>

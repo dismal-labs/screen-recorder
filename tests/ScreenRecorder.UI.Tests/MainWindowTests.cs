@@ -54,6 +54,46 @@ public class MainWindowTests : UiTest
     }
 
     [Fact]
+    public Task TheOverviewDescribesTheSetupAndLinksToEachPage() => Run(async w =>
+    {
+        var vm = w.ViewModel;
+        Assert.Same(vm.Overview, vm.Page);
+        await Until(() => vm.Overview.TrackCount == 2); // screen and mouse
+        Assert.False(vm.Overview.HasProblems);
+
+        vm.Cameras.Cameras[0].IsEnabled = true;
+        vm.Audio.Inputs[0].IsEnabled = true;
+        await Until(() => vm.Overview.TrackCount == 4);
+        Assert.StartsWith("Logitech BRIO: 1280 × 720", Assert.Single(vm.Cameras.Details));
+        var shown = w.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text).ToList();
+        Assert.Contains("Microphone (Shure MV7)", shown);
+
+        foreach (var page in vm.Overview.Pages)
+        {
+            vm.Page = vm.Overview;
+            await Until(() => true);
+            var link = w.GetVisualDescendants().OfType<Button>().Single(b => b.Classes.Contains("link") && b.CommandParameter == page);
+            link.Focus();
+            w.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+            w.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+            await Until(() => vm.Page == page);
+        }
+    });
+
+    [Fact]
+    public Task TheOverviewWarnsAboutWhatWouldStopARecording() => Run(async w =>
+    {
+        var vm = w.ViewModel;
+        vm.Screen.IsEnabled = false;
+        vm.Output.Folder = "";
+        await Until(() => vm.Overview.Problems.Count == 2);
+        Assert.Equal("Needs attention", vm.Overview.Summary);
+        vm.Screen.IsEnabled = true;
+        vm.Output.Folder = "/out";
+        await Until(() => !vm.Overview.HasProblems);
+    });
+
+    [Fact]
     public Task HotkeyStartsAndStops() => Run(async w =>
     {
         var vm = w.ViewModel;
@@ -192,6 +232,8 @@ public class MainWindowTests : UiTest
     public Task AFrameRateCanBeTypedOrPicked() => Run(async w =>
     {
         var vm = w.ViewModel.Screen;
+        w.ViewModel.Page = vm;
+        await Until(() => true);
         var box = w.GetVisualDescendants().OfType<ComboBox>().First(c => c.IsEditable);
         Assert.Equal("60", box.Text);
         var input = box.GetVisualDescendants().OfType<TextBox>().First();
@@ -232,6 +274,7 @@ public class MainWindowTests : UiTest
     public Task NumbersCanBeTyped() => Run(async w =>
     {
         var vm = w.ViewModel.Screen;
+        w.ViewModel.Page = vm;
         vm.Source = CaptureSourceKind.Region;
         await Until(() => true);
         var box = w.GetVisualDescendants().OfType<NumericUpDown>().First(n => n.Value == 1280);

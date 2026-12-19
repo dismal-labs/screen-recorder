@@ -40,6 +40,15 @@ public sealed partial class AudioViewModel(IPlatformBackend backend, Action<stri
         }
     }
 
+    public override IReadOnlyList<string> Details
+    {
+        get
+        {
+            var on = Enabled.Select(d => Outputs.Contains(d) ? $"{d.Name}, system audio" : d.Name).ToList();
+            return on.Count > 0 ? on : ["Not recorded"];
+        }
+    }
+
     [RelayCommand]
     public async Task RefreshAsync()
     {
@@ -58,7 +67,7 @@ public sealed partial class AudioViewModel(IPlatformBackend backend, Action<stri
             var on = current.FirstOrDefault(c => c.Endpoint.Id == d.Id)?.IsEnabled
                      ?? _saved.Any(s => s.DeviceId == d.Id && s.Loopback == loopback);
             var vm = new AudioDeviceViewModel(d, on);
-            vm.PropertyChanged += (_, _) => OnPropertyChanged(nameof(Summary));
+            vm.PropertyChanged += (_, _) => RefreshSummary();
             return vm;
         }).ToList();
 
