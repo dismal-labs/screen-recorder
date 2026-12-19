@@ -34,7 +34,6 @@
           </StackPanel>
           <Button Content="Download ffmpeg (about 120 MB)" Command="{Binding DownloadCommand}" IsVisible="{Binding CanDownload}" />
         </StackPanel>
-        <Border Height="1" Background="{DynamicResource LineBrush}" />
         <v:SettingRow Header="Location" Description="Leave empty to find it automatically">
           <StackPanel Orientation="Horizontal" Spacing="8">
             <TextBox Name="FfmpegPath" Width="300" Text="{Binding ConfiguredPath}" PlaceholderText="Automatic" AutomationProperties.Name="ffmpeg location" />

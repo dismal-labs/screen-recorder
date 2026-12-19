@@ -96,10 +96,12 @@
   </Style>
   <Style Selector="StackPanel > Button, DockPanel > Button">
     <Setter Property="MinHeight" Value="32" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
     <Setter Property="Padding" Value="12,4" />
   </Style>
   <Style Selector="v|SettingRow > Button">
     <Setter Property="MinHeight" Value="32" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
     <Setter Property="Padding" Value="12,4" />
   </Style>
   <Style Selector="Button.refresh">
