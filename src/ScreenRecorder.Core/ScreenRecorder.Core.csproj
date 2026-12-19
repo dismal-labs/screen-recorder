@@ -5,6 +5,7 @@
     <Nullable>enable</Nullable>
     <RootNamespace>ScreenRecorder.Core</RootNamespace>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="ScreenRecorder.Core.Tests" />

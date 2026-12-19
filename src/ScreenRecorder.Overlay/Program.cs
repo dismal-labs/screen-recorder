@@ -1,5 +1,6 @@
 using System.Globalization;
 using ScreenRecorder.Core.Overlay;
+using ScreenRecorder.Core.Tools;
 
 const string Usage = """
     cursor-overlay <session-folder> [options]
@@ -9,7 +10,8 @@ const string Usage = """
 
     Options:
       --scale <n>          cursor size multiplier (default: the recorded display scaling, e.g. 1.5 at 150%)
-      --codec <c>          prores4444 (default) | animation | png
+      --codec <c>          png-builtin (default without ffmpeg; no external tools needed)
+                           | prores4444 (default when ffmpeg is found) | animation | png (via ffmpeg)
       --no-clicks          don't draw click ripples
       --no-held            don't draw the disc while a button is held
       --left-color <hex>   ARGB/RGB click colour for left button (default FFB300)
@@ -22,12 +24,8 @@ if (args.Length == 0 || args.Contains("-h") || args.Contains("--help")) { Consol
 
 var folder = args[0];
 var options = new CursorOverlayOptions { Scale = 0 }; // 0 = automatic
-var codec = OverlayCodec.ProRes4444;
-var ffmpeg = new[]
-{
-    Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsWindows() ? "ffmpeg.exe" : "ffmpeg"),
-    ScreenRecorder.Core.Tools.FfmpegInstaller.InstalledFfmpeg(),
-}.FirstOrDefault(File.Exists) ?? "ffmpeg";
+OverlayCodec? codec = null;
+string? ffmpeg = FfmpegLocator.Locate(null, AppContext.BaseDirectory);
 double? preview = null;
 try
 {
@@ -43,6 +41,7 @@ try
                     "prores4444" or "prores" => OverlayCodec.ProRes4444,
                     "animation" or "qtrle" => OverlayCodec.QtAnimation,
                     "png" => OverlayCodec.PngMov,
+                    "png-builtin" or "builtin" => OverlayCodec.PngBuiltin,
                     var c => throw new ArgumentException($"unknown codec '{c}'"),
                 };
                 break;
@@ -50,7 +49,10 @@ try
             case "--no-held": options.ShowHeld = false; break;
             case "--left-color": options.LeftClickColor = ParseColor(Next()); break;
             case "--right-color": options.RightClickColor = ParseColor(Next()); break;
-            case "--ffmpeg": ffmpeg = Next(); break;
+            case "--ffmpeg":
+                ffmpeg = Next();
+                if (!File.Exists(ffmpeg)) throw new ArgumentException($"ffmpeg not found at '{ffmpeg}'");
+                break;
             case "--preview": preview = double.Parse(Next(), CultureInfo.InvariantCulture); break;
             default: throw new ArgumentException($"unknown option '{args[i]}'");
         }
@@ -65,8 +67,12 @@ try
         return 0;
     }
 
+    var requested = codec ?? (ffmpeg is null ? OverlayCodec.PngBuiltin : OverlayCodec.ProRes4444);
+    var effective = CursorOverlayExporter.EffectiveCodec(requested, ffmpeg is not null);
+    if (effective != requested)
+        Console.Error.WriteLine($"ffmpeg not found: writing PNG-in-MOV with the built-in encoder instead of {requested}.");
     var progress = new Progress<double>(p => Console.Write($"\rRendering cursor overlay… {p:P0}   "));
-    var output = await CursorOverlayExporter.ExportSessionAsync(folder, ffmpeg, options, codec, progress);
+    var output = await CursorOverlayExporter.ExportSessionAsync(folder, ffmpeg, options, effective, progress);
     Console.WriteLine($"\rWrote {output}                  ");
     return 0;
 }

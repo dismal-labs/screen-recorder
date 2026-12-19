@@ -1,6 +1,8 @@
 using System.Diagnostics;
+using System.IO.Compression;
 using ScreenRecorder.Core.Session;
 using ScreenRecorder.Core.Timing;
+using ScreenRecorder.Core.Video;
 
 namespace ScreenRecorder.Core.Overlay;
 
@@ -10,8 +12,10 @@ public enum OverlayCodec
     ProRes4444,
     /// <summary>QuickTime Animation (qtrle) ARGB: lossless, larger, very widely supported.</summary>
     QtAnimation,
-    /// <summary>PNG frames in MOV: lossless and compact for mostly-transparent content.</summary>
+    /// <summary>PNG frames in MOV via ffmpeg: lossless and compact for mostly-transparent content.</summary>
     PngMov,
+    /// <summary>PNG frames in MOV written by the built-in muxer (no ffmpeg needed). Same format as <see cref="PngMov"/>.</summary>
+    PngBuiltin,
 }
 
 public sealed record OverlaySource(int Width, int Height, FrameRate Rate, long Frames, Timecode StartTimecode, string MouseCsv, double? DisplayScale = null)
@@ -39,6 +43,10 @@ public static class CursorOverlayExporter
     public const string TrackId = "cursor-overlay";
     public const string FileName = "cursor-overlay.mov";
 
+    /// <summary>The codec actually used: the built-in PNG writer when asked for, or when ffmpeg isn't available.</summary>
+    public static OverlayCodec EffectiveCodec(OverlayCodec requested, bool ffmpegAvailable) =>
+        requested == OverlayCodec.PngBuiltin || !ffmpegAvailable ? OverlayCodec.PngBuiltin : requested;
+
     public static List<string> FfmpegArgs(int width, int height, FrameRate rate, Timecode start, OverlayCodec codec, string output)
     {
         var args = new List<string>
@@ -58,6 +66,7 @@ public static class CursorOverlayExporter
                 args.AddRange(["-c:v", "qtrle", "-pix_fmt", "argb"]);
                 break;
             case OverlayCodec.PngMov:
+            case OverlayCodec.PngBuiltin:
                 args.AddRange(["-c:v", "png", "-pix_fmt", "rgba"]);
                 break;
         }
@@ -104,12 +113,14 @@ public static class CursorOverlayExporter
 
     /// <summary>
     /// Renders cursor-overlay.mov for a session, then registers it in session.json and timeline.otio.
+    /// Without ffmpeg (<paramref name="ffmpeg"/> null) the built-in PNG-in-MOV writer is used.
     /// </summary>
-    public static async Task<string> ExportSessionAsync(string sessionFolder, string ffmpeg, CursorOverlayOptions options,
+    public static async Task<string> ExportSessionAsync(string sessionFolder, string? ffmpeg, CursorOverlayOptions options,
         OverlayCodec codec, IProgress<double>? progress = null, CancellationToken ct = default)
     {
         var (manifest, src) = LoadSession(sessionFolder);
         var output = Path.Combine(sessionFolder, FileName);
+        codec = EffectiveCodec(codec, ffmpeg is not null);
         await RenderAsync(src, ffmpeg, options, codec, output, progress, ct);
 
         var screen = manifest.Tracks.First(t => t.Role == "screen");
@@ -130,6 +141,7 @@ public static class CursorOverlayExporter
             Height = src.Height,
             Frames = src.Frames,
             Encoder = codec.ToString(),
+            EncoderName = codec == OverlayCodec.PngBuiltin ? "PNG-in-MOV (built-in, RGBA)" : $"ffmpeg {codec}",
         });
         await File.WriteAllTextAsync(Path.Combine(sessionFolder, "session.json"), manifest.ToJson(), ct);
 
@@ -139,13 +151,18 @@ public static class CursorOverlayExporter
         return output;
     }
 
-    public static async Task RenderAsync(OverlaySource src, string ffmpeg, CursorOverlayOptions options, OverlayCodec codec,
+    public static async Task RenderAsync(OverlaySource src, string? ffmpeg, CursorOverlayOptions options, OverlayCodec codec,
         string output, IProgress<double>? progress = null, CancellationToken ct = default)
     {
         var path = new CursorPath(MouseTrackReader.Read(src.MouseCsv));
         var renderer = new CursorOverlayRenderer(src.Width, src.Height, path, src.Resolve(options));
+        if (EffectiveCodec(codec, ffmpeg is not null) == OverlayCodec.PngBuiltin)
+        {
+            await Task.Run(() => RenderBuiltin(src, renderer, output, progress, ct), ct);
+            return;
+        }
 
-        var psi = new ProcessStartInfo(ffmpeg) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardError = true };
+        var psi = new ProcessStartInfo(ffmpeg!) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardError = true };
         foreach (var a in FfmpegArgs(src.Width, src.Height, src.Rate, src.StartTimecode, codec, output)) psi.ArgumentList.Add(a);
         using var proc = Process.Start(psi) ?? throw new InvalidOperationException("Could not start ffmpeg.");
         var stderr = proc.StandardError.ReadToEndAsync(ct);
@@ -170,5 +187,32 @@ public static class CursorOverlayExporter
         }
         if (proc.ExitCode != 0)
             throw new InvalidOperationException($"ffmpeg failed ({proc.ExitCode}): {await stderr}");
+    }
+
+    /// <summary>Writes RGBA PNG frames into a MOV with a tmcd track using the managed muxer.</summary>
+    private static void RenderBuiltin(OverlaySource src, CursorOverlayRenderer renderer, string output, IProgress<double>? progress, CancellationToken ct)
+    {
+        using var sink = new PngMovFrameSink(
+            new MovOutputJob(src.Width, src.Height, src.Rate, src.StartTimecode, DateTime.UtcNow, "Cursor overlay", output),
+            alpha: true, CompressionLevel.Optimal, PngFilter.None); // mostly transparent: ~8 KB per 1080p frame
+        sink.Start();
+        var frame = new byte[src.Width * src.Height * 4];
+        try
+        {
+            for (long i = 0; i < src.Frames; i++)
+            {
+                ct.ThrowIfCancellationRequested();
+                renderer.RenderFrame(CursorOverlayRenderer.FrameTime(i, src.Rate), frame);
+                sink.WriteFrame(frame);
+                if (progress is not null && (i % 30 == 0 || i == src.Frames - 1)) progress.Report((double)(i + 1) / src.Frames);
+            }
+        }
+        catch
+        {
+            sink.Abort();
+            throw;
+        }
+        sink.Complete(Timeout.InfiniteTimeSpan);
+        if (sink.Error is not null) throw new InvalidOperationException(sink.Error);
     }
 }
