@@ -128,20 +128,77 @@ public class LayoutPreviewTests : UiTest
     });
 
     [Fact]
-    public Task RecordingAndReopeningWaitForTheDevices() => Run(async w => // the fake throws if they're still held
+    public Task ReopeningAndRecordingTakeTurnsWithTheDevices() => Run(async w => // the fake throws if they're still held
     {
         var vm = w.ViewModel;
+        Backend.Ffmpeg = "/ffmpeg"; // the cameras' default encoder
+        await vm.Ffmpeg.DetectAsync();
+        foreach (var c in vm.Cameras.Cameras) c.IsEnabled = true;
         var first = await Open(w);
         vm.PreviewCommand.Execute(null);
         Assert.False(vm.StartStopCommand.CanExecute(null));
         await Until(() => Viewer is not null && Viewer != first && !vm.IsOpeningPreview);
+        var viewer = Viewer!;
+        Vm(viewer).CameraIndex = 1;
+        Press(viewer, Key.F11);
+
+        var own = Backend.Preview!;
         Backend.Hotkey!();
         await Until(() => vm.IsRecording);
-        Assert.Null(Viewer);
-        Assert.False(vm.PreviewCommand.CanExecute(null));
+        Assert.True(own.Released);
+        await Until(() => Backend.Session.Preview is { Released: false, OpenedCamera: 1 }); // the recording's pictures
+        Assert.Same(viewer, Viewer);
+        Assert.Equal(WindowState.FullScreen, viewer.WindowState);
+
         vm.StartStopCommand.Execute(null);
-        await Until(() => vm.IsIdle);
-        Assert.True(vm.PreviewCommand.CanExecute(null));
+        await Until(() => vm.IsIdle && Backend.Preview != own && Backend.Preview!.OpenedCamera == 1);
+        Assert.True(Backend.Session.Preview!.Released);
+        Assert.Same(viewer, Viewer);
+    });
+
+    [Fact]
+    public Task ItCanBeOpenedAndClosedDuringARecording() => Run(async w =>
+    {
+        var vm = w.ViewModel;
+        vm.StartStopCommand.Execute(null);
+        await Until(() => vm.IsRecording);
+        var viewer = await Open(w);
+        await Until(() => Vm(viewer).Status.Contains("Screen 960x540"));
+        Assert.Null(Backend.Preview); // no device was opened again
+        viewer.Close();
+        await Until(() => Backend.Session.Preview!.Released);
+        Assert.True(vm.IsRecording);
+        await Open(w);
+        vm.StartStopCommand.Execute(null);
+        await Until(() => vm.IsIdle && Backend.Preview is { Released: false });
+        Assert.NotNull(Viewer);
+    });
+
+    [Fact]
+    public Task ItGoesOnWhenARecordingFailsToStartOrStop() => Run(async w =>
+    {
+        var vm = w.ViewModel;
+        var viewer = await Open(w);
+        async Task ExpectOwnDevicesAfterDialog(FakePreviewInputs before)
+        {
+            await Until(() => vm.Dialog is not null);
+            vm.Dialog!.CancelCommand.Execute(null);
+            await Until(() => vm.IsIdle && Backend.Preview != before && !Backend.Preview!.Released);
+            Assert.Same(viewer, Viewer);
+        }
+
+        var before = Backend.Preview!;
+        Backend.Session.StartError = new InvalidOperationException("No encoder.");
+        vm.StartStopCommand.Execute(null);
+        await ExpectOwnDevicesAfterDialog(before);
+
+        before = Backend.Preview!;
+        Backend.Session.StartError = null;
+        Backend.Session.StopError = new IOException("Disk full.");
+        vm.StartStopCommand.Execute(null);
+        await Until(() => vm.IsRecording);
+        vm.StartStopCommand.Execute(null);
+        await ExpectOwnDevicesAfterDialog(before);
     });
 
     [Fact]

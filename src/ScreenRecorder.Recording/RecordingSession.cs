@@ -245,6 +245,9 @@ public sealed class RecordingSession : IRecordingSession
         return new RecordingStatus(RecordingPhase.Recording, 0, TimeSpan.FromSeconds(Clock.ToSeconds(now)), tc.ToString(), tracks);
     }
 
+    public Core.Layout.IPreviewInputs CreatePreviewInputs() => new SessionPreviewInputs(_screen,
+        _cameraTracks.Select(c => (c.Rec, c.Cam.DeviceName)).ToList(), _audio.Where(a => !a.Loopback).ToList());
+
     private IReadOnlyList<Func<TrackStatus>> BuildStatus()
     {
         var list = new List<Func<TrackStatus>>();

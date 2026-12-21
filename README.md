@@ -65,9 +65,10 @@ By default the recorder window hides itself from captures on Windows and macOS. 
 * **On a prompter:** drag the viewer to the prompter's monitor and press **Full screen** (or F11, or double-click the picture). Only the picture is shown, without tiles, controls or mouse pointer; ←/→ and 1–7 still switch layouts, and Esc or F11 goes back. If the prompter's glass shows it reversed, tick **Mirror** (or press M). That flips only the large picture in the viewer and is remembered.
 * It uses what is ticked in the main window: the first ticked camera (with several, pick one in the viewer) and all ticked microphones. Press the button again after changing something. Missing sources are drawn as placeholders.
 * The voice meter covers -50 to 0 dBFS: green for normal speech, amber above -12 dBFS, red above -2 dBFS.
-* It's only a preview. Recordings are still separate, full-size tracks. Starting a recording closes the viewer, because cameras can usually be opened only once.
-* On Windows and macOS the viewer is hidden from screen capture. On Linux that isn't possible: when previewing a whole monitor, put the viewer on another one.
-* On Wayland the desktop asks what to share when the preview opens, and again when you record.
+* It's only a preview. Recordings are still separate, full-size tracks.
+* **While recording** the viewer stays open, or can be opened, and shows the pictures and voice level being recorded. It holds its last picture while a recording starts and finishes. The recording comes first, so the preview may skip frames on a busy computer. The mouse pointer is only visible in it if it's burned into the video.
+* On Windows and macOS the viewer is hidden from screen capture. On Linux that isn't possible: when previewing or recording a whole monitor, put the viewer on another one.
+* On Wayland the desktop asks what to share when the preview opens, again when you record, and once more after the recording if the viewer is still open.
 
 ## How sync works
 
