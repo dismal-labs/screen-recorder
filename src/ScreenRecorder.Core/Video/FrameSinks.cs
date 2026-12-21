@@ -101,7 +101,7 @@ public abstract class ThreadedFrameSink : IVideoFrameSink
         return _thread.Join(timeout);
     }
 
-    public void Abort()
+    public virtual void Abort()
     {
         _abort.Cancel();
         _queue.CompleteAdding();

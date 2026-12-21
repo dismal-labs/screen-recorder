@@ -19,55 +19,55 @@ public static class VideoSinks
     }
 }
 
-/// <summary>Pipes raw BGRA frames into an ffmpeg process (the optional ffmpeg presets).</summary>
-public sealed class FfmpegFrameSink(string ffmpeg, RawVideoEncodeJob job, Action<string> log) : IVideoFrameSink
+/// <summary>
+/// Pipes raw frames into an ffmpeg process (the optional ffmpeg presets). Converting and writing happen on the
+/// sink's own thread, so the pacer can already fetch the next frame.
+/// </summary>
+public sealed class FfmpegFrameSink(string ffmpeg, RawVideoEncodeJob job, Action<string> log)
+    : ThreadedFrameSink(job.Width, job.Height, poolSize: 4, $"ffmpeg writer {Path.GetFileName(job.OutputPath)}")
 {
-    private FfmpegProcess? _process;
-    private Stream? _stdin;
-    private string? _error;
     private readonly string _name = Path.GetFileName(job.OutputPath);
+    private readonly byte[]? _nv12 = FfmpegArgs.PipesNv12(job) ? new byte[Nv12Converter.BufferSize(job.Width, job.Height)] : null;
+    private volatile FfmpegProcess? _process;
 
-    public string Description => $"ffmpeg ({job.Preset.DisplayName})";
-    public string? Error => _error;
-    public long FramesEncoded { get; private set; }
+    public override string Description => $"ffmpeg ({job.Preset.DisplayName})";
 
-    public void Start()
+    protected override void OnStart()
     {
-        _process = new FfmpegProcess(ffmpeg, FfmpegArgs.ForRawBgraEncode(job), stdin: true, stdout: false);
-        _stdin = _process.StandardInput;
+        _process = new FfmpegProcess(ffmpeg, FfmpegArgs.ForRawEncode(job), stdin: true, stdout: false);
         log($"[{_name}] {_process.CommandLine}");
     }
 
-    public void WriteFrame(ReadOnlySpan<byte> bgra)
+    protected override void OnFrame(byte[] bgra)
     {
-        try { _stdin!.Write(bgra[..(job.Width * job.Height * 4)]); }
+        try
+        {
+            if (_nv12 is not null) Nv12Converter.Convert(bgra, Width, Height, _nv12);
+            _process!.StandardInput!.Write(_nv12 ?? bgra);
+        }
         catch (IOException ex)
         {
-            _error = $"Encoder pipe failed: {ex.Message}. {_process?.StderrTail}";
-            throw new InvalidOperationException(_error, ex);
+            throw new InvalidOperationException($"Encoder pipe failed: {ex.Message}. {_process?.StderrTail}", ex);
         }
+        finally { Release(bgra); }
         FramesEncoded++;
     }
 
-    public bool Complete(TimeSpan timeout)
+    /// <summary>Lets ffmpeg finish the file. The time limit is the caller's, who aborts when it has passed.</summary>
+    protected override void OnComplete()
     {
-        if (_process is null) return true;
-        bool ok = _process.CloseInputAndWait(timeout);
-        if (!ok)
-        {
-            _error ??= "ffmpeg did not finish in time and was terminated.";
-            _process.Kill();
-        }
-        else if (_process.ExitCode != 0)
-        {
-            _error ??= $"ffmpeg exited with code {_process.ExitCode}: {_process.StderrTail}";
-        }
+        _process!.CloseInputAndWait(Timeout.InfiniteTimeSpan);
         var tail = _process.StderrTail;
+        if (_process.ExitCode != 0 && !AbortToken.IsCancellationRequested)
+            throw new InvalidOperationException($"ffmpeg exited with code {_process.ExitCode}: {tail}");
         if (!string.IsNullOrWhiteSpace(tail)) log($"[{_name}] ffmpeg: {tail}");
-        return ok;
     }
 
-    public void Abort() => _process?.Kill();
+    public override void Abort()
+    {
+        _process?.Kill(); // first, as it ends a blocked write
+        base.Abort();
+    }
 
-    public void Dispose() => _process?.Dispose();
+    protected override void OnCleanup() => _process?.Dispose();
 }

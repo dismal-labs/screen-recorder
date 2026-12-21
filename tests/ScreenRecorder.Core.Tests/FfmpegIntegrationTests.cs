@@ -35,13 +35,14 @@ public class FfmpegIntegrationTests(ITestOutputHelper output)
         var file = Path.Combine(Path.GetTempPath(), $"sr-{Guid.NewGuid():N}.{p.Container}");
         try
         {
-            var args = FfmpegArgs.ForRawBgraEncode(new RawVideoEncodeJob(64, 48, rate, p, start, DateTime.UtcNow, "test", file));
+            var job = new RawVideoEncodeJob(64, 48, rate, p, start, DateTime.UtcNow, "test", file);
+            var args = FfmpegArgs.ForRawEncode(job);
             var psi = new ProcessStartInfo(Ffmpeg) { RedirectStandardInput = true, RedirectStandardError = true, UseShellExecute = false };
             foreach (var a in args) psi.ArgumentList.Add(a);
             using (var proc = Process.Start(psi)!)
             {
                 var err = proc.StandardError.ReadToEndAsync();
-                var frame = new byte[64 * 48 * 4];
+                var frame = new byte[FfmpegArgs.PipesNv12(job) ? Nv12Converter.BufferSize(64, 48) : 64 * 48 * 4];
                 for (int i = 0; i < 30; i++)
                 {
                     Array.Fill(frame, (byte)(i * 8));

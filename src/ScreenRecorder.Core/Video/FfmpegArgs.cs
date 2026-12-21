@@ -18,30 +18,48 @@ public sealed record RawVideoEncodeJob(
 public static class FfmpegArgs
 {
     /// <summary>
-    /// Arguments for an ffmpeg process that reads raw BGRA frames from stdin at a constant frame rate
-    /// and encodes them, embedding the start timecode (tmcd track for MOV).
+    /// Whether frames are converted to NV12 (<see cref="Nv12Converter"/>) before they're piped to ffmpeg. For 8-bit 4:2:0
+    /// presets that is what the encoder needs anyway, at under half the data; ffmpeg's own BGRA conversion can't keep up
+    /// with 4K60. Extra arguments that choose a filter or pixel format get the full-colour BGRA frames.
     /// </summary>
-    public static List<string> ForRawBgraEncode(RawVideoEncodeJob job)
+    public static bool PipesNv12(RawVideoEncodeJob job)
     {
+        var args = job.Preset.Args;
+        int i = args.ToList().IndexOf("-pix_fmt");
+        return job.Preset.Yuv && i >= 0 && args[i + 1] is ("yuv420p" or "nv12")
+            && job.Width % 2 == 0 && job.Height % 2 == 0
+            && !SplitCommandLine(job.ExtraArgs ?? "").Any(a =>
+                a.StartsWith("-pix_fmt", StringComparison.Ordinal) || a.StartsWith("-vf", StringComparison.Ordinal) || a.StartsWith("-filter", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// Arguments for an ffmpeg process that reads raw frames (BGRA, or NV12 when <see cref="PipesNv12"/>) from stdin at a
+    /// constant frame rate and encodes them, embedding the start timecode (tmcd track for MOV).
+    /// </summary>
+    public static List<string> ForRawEncode(RawVideoEncodeJob job)
+    {
+        string[] bt709 = ["-color_range", "tv", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709"];
+        bool nv12 = PipesNv12(job);
         int gop = Math.Max(1, (int)Math.Round(job.Rate.Value));
         var args = new List<string>
         {
             "-hide_banner", "-nostats", "-loglevel", "warning", "-y",
-            "-f", "rawvideo", "-pix_fmt", "bgra",
+            "-f", "rawvideo", "-pix_fmt", nv12 ? "nv12" : "bgra",
             "-video_size", $"{job.Width}x{job.Height}",
             "-framerate", job.Rate.ToFfmpeg(),
-            "-i", "pipe:0",
         };
+        if (nv12) args.AddRange(bt709); // already converted: tag the input too, so ffmpeg doesn't convert it again
+        args.AddRange(["-i", "pipe:0"]);
 
         if (job.Preset.Yuv)
         {
             // Screen pixels are full-range sRGB; encode as BT.709 limited range and tag it so editors
             // don't shift colours (ffmpeg's default would be BT.601).
-            args.AddRange(["-vf", "scale=out_color_matrix=bt709:out_range=tv:flags=lanczos+accurate_rnd+full_chroma_int"]);
-            args.AddRange(["-color_range", "tv", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709"]);
+            if (!nv12) args.AddRange(["-vf", "scale=out_color_matrix=bt709:out_range=tv:flags=lanczos+accurate_rnd+full_chroma_int"]);
+            args.AddRange(bt709);
         }
 
-        args.AddRange(job.Preset.Args.Select(a => a.Replace("{gop}", gop.ToString(CultureInfo.InvariantCulture))));
+        args.AddRange(job.Preset.Args.Select(a => nv12 && a == "yuv420p" ? "nv12" : a.Replace("{gop}", gop.ToString(CultureInfo.InvariantCulture))));
 
         if (!string.IsNullOrWhiteSpace(job.ExtraArgs))
             args.AddRange(SplitCommandLine(job.ExtraArgs));

@@ -360,7 +360,9 @@ public sealed class RecordingSession : IRecordingSession
                             : "Desktop coordinates in points; multiply by displayScale for pixels.",
                 };
             }
-            if (v.LateFrames > 0)
+            if (v.LateFrames > v.FramesWritten / 10)
+                m.Warnings.Add($"{v.Id}: the encoder could not keep up, so the picture freezes: {v.LateFrames} of {v.FramesWritten} frames repeat an earlier one. Use a smaller size, a lower frame rate or a faster encoder.");
+            else if (v.LateFrames > 0)
                 m.Warnings.Add($"{v.Id}: {v.LateFrames} frames were emitted late (encoder or system could not keep up). Timing is preserved but motion may stutter; try a GPU encoder or a lower frame rate.");
             if (t.Error is not null) m.Warnings.Add($"{v.Id}: {t.Error}");
             m.Tracks.Add(t);

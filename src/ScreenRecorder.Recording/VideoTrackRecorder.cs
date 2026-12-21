@@ -22,6 +22,7 @@ public sealed class VideoTrackRecorder : IDisposable
     private Thread? _thread;
     private volatile bool _abort;
     private string? _error;
+    private bool _fallingBehind;
 
     public string Id { get; }
     public FrameRate Rate => _job.Rate;
@@ -105,6 +106,13 @@ public sealed class VideoTrackRecorder : IDisposable
                     FramesWritten++;
                 }
                 next = due;
+
+                // Each catch-up repeats one picture, so an encoder that is too slow freezes the video for longer and longer.
+                if (!_fallingBehind && FramesBehind(next) > rate.Value)
+                {
+                    _fallingBehind = true;
+                    _log($"[{Id}] the encoder can't keep up with {_job.Width}x{_job.Height} @ {rate} fps: the picture will freeze. Use a smaller size, a lower frame rate or a faster encoder.");
+                }
             }
         }
         catch (Exception ex)
@@ -113,6 +121,8 @@ public sealed class VideoTrackRecorder : IDisposable
             _log($"[{Id}] {_error}");
         }
     }
+
+    private long FramesBehind(long next) => _job.Rate.FrameIndexAt(_clock.Clock.Now - _clock.T0, _clock.Frequency) + 1 - next;
 
     /// <summary>Waits for the pacer to reach the stop point, then lets the encoder finalise the file.</summary>
     public void Finish(TimeSpan encoderTimeout)
