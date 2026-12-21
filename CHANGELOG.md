@@ -9,6 +9,7 @@ Versions follow [semantic versioning](https://semver.org). The number is set in 
 - Live transcript: speech is transcribed while recording by a Whisper model of your choice that runs on this computer, and saved as subtitles for a track in DaVinci Resolve plus a plain text script.
 - Layout preview: the chosen screen, camera and microphone combined live in ready-made layouts. Full screen shows only the picture, optionally mirrored, for a prompter. It can stay open while recording.
 - Cameras are placed as a circle in the corner of `timeline.otio` for DaVinci Resolve; change it under *Output*.
+- The app has an icon. On Linux, `add-to-menu.sh` adds it to the applications menu.
 - Finishing a recording shows a progress bar for each file. The log is hidden while recording and finishing, and opens if a track has a problem.
 
 ## 0.2.0

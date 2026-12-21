@@ -16,6 +16,15 @@ namespace ScreenRecorder.UI.Tests;
 public class MainWindowTests : UiTest
 {
     [Fact]
+    public Task WindowsHaveTheAppIcon() => Run(async w =>
+    {
+        Assert.NotNull(w.Icon);
+        w.ViewModel.PreviewCommand.Execute(null);
+        await Until(() => Viewer is not null && w.ViewModel.PreviewCommand.CanExecute(null));
+        Assert.NotNull(Viewer!.Icon);
+    });
+
+    [Fact]
     public async Task SettingsSurviveOpeningEveryPageAndClosing()
     {
         Backend.Ffmpeg = "/ffmpeg";
