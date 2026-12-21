@@ -50,9 +50,18 @@ public static class FileNames
         return s.Length == 0 ? "untitled" : s;
     }
 
+    private static string Stamp(DateTime local) => local.ToString("yyyy-MM-dd_HH-mm-ss", System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>
+    /// Starts the name of every file an editor imports, so no two takes share one. DaVinci Resolve takes files of the
+    /// same name and start timecode for the same media, whatever folder they are in, and would show an older take.
+    /// At the front, because a number at the end of a still's name makes it part of an image sequence.
+    /// </summary>
+    public static string TakePrefix(DateTime local) => Stamp(local) + "_";
+
     public static string SessionFolderName(DateTime local, string? project)
     {
-        var stamp = local.ToString("yyyy-MM-dd_HH-mm-ss", System.Globalization.CultureInfo.InvariantCulture);
+        var stamp = Stamp(local);
         return string.IsNullOrWhiteSpace(project) ? stamp : $"{Sanitize(project)}_{stamp}";
     }
 }

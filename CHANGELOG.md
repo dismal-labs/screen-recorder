@@ -2,6 +2,10 @@
 
 Versions follow [semantic versioning](https://semver.org). The number comes from the git tag (`v0.3.0`).
 
+## Unreleased
+
+- Fixed: DaVinci Resolve could show an older take in a newly imported timeline, because the files of every take had the same names. Media files and the timeline now start with the take's date and time.
+
 ## 0.4.0
 
 - Live transcript: speech is transcribed while recording by a Whisper model of your choice that runs on this computer, and saved as subtitles for a track in DaVinci Resolve plus a plain text script.

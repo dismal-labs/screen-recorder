@@ -35,7 +35,7 @@ public class TranscriptionTests : IDisposable
         Enumerable.Range(0, (int)(seconds * rate)).Select(i => 0.3f * MathF.Sin(i * 0.1f)).ToArray();
 
     private LiveTranscriber Create(ISpeechRecognizer r) =>
-        new(_dir, new Timecode(10, 0, 0, 0, false), FrameRate.Fps30, () => r, _ => { });
+        new(_dir, "", new Timecode(10, 0, 0, 0, false), FrameRate.Fps30, () => r, _ => { });
 
     private string Read(string file) => File.ReadAllText(Path.Combine(_dir, file));
 
@@ -188,7 +188,11 @@ public class TranscriptionTests : IDisposable
         await Task.Delay(TimeSpan.FromSeconds(seconds));
         var status = session.Status();
         Assert.Contains(status.Tracks, t => t.Kind == TrackKind.Transcript);
-        return (await session.StopAsync(), session.Folder, status.Caption);
+        var manifest = await session.StopAsync();
+        Assert.Equal(Path.GetFileName(session.Folder) + "_", manifest.FilePrefix);
+        Assert.All(manifest.Tracks, t => Assert.StartsWith(manifest.FilePrefix, t.File));
+        Assert.All(manifest.Tracks, t => Assert.True(File.Exists(Path.Combine(session.Folder, t.File))));
+        return (manifest, session.Folder, status.Caption);
     }
 
     [Fact]

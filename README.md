@@ -6,15 +6,17 @@ A recorder for Windows, macOS and Linux that captures every source as a **separa
 
 | Track | Source | Output file |
 |---|---|---|
-| Screen video | Full monitor, a **window** (e.g. a browser, even when covered) or a **region** | `screen.mov` |
-| Camera video | Any number of webcams / capture cards | `camera-N_<name>.mov` |
-| System audio | Any number of **output devices**, one file each (on macOS: the mix of everything playing) | `audio-N_system_<device>.wav` |
-| Mic / line in | Any number of input devices, one file each | `audio-N_input_<device>.wav` |
-| Transcript (optional) | What is said, transcribed on this computer while recording | `transcript_audio-N.srt`, `…_timecode.srt`, `transcript.txt` |
+| Screen video | Full monitor, a **window** (e.g. a browser, even when covered) or a **region** | `<take>_screen.mov` |
+| Camera video | Any number of webcams / capture cards | `<take>_camera-N_<name>.mov` |
+| System audio | Any number of **output devices**, one file each (on macOS: the mix of everything playing) | `<take>_audio-N_system_<device>.wav` |
+| Mic / line in | Any number of input devices, one file each | `<take>_audio-N_input_<device>.wav` |
+| Transcript (optional) | What is said, transcribed on this computer while recording | `<take>_transcript_audio-N.srt`, `…_timecode.srt`, `transcript.txt` |
 | Mouse | Position samples at a fixed rate + clicks / wheel (+ optional raw moves) | `mouse.csv` |
-| Cursor overlay | Transparent video of the cursor and click ripples, rendered from `mouse.csv` | `cursor-overlay.mov` |
+| Cursor overlay | Transparent video of the cursor and click ripples, rendered from `mouse.csv` | `<take>_cursor-overlay.mov` |
 | Session | Manifest with clock, timecode and per-track stats | `session.json` |
-| Timeline | All tracks stacked at the same start, cameras as circles in the corner (for Resolve) | `timeline.otio` |
+| Timeline | All tracks stacked at the same start, cameras as circles in the corner (for Resolve) | `<take>_timeline.otio` |
+
+`<take>` is the date and time, such as `2026-12-21_18-55-15`. It makes the names unique, because DaVinci Resolve treats files with the same name and start timecode as the same media, even in different folders. The rest of this page leaves it out. Takes from 0.4.0 and older have no such prefix: import each of them into its own Resolve project.
 
 Each video track has its own frame rate (e.g. screen at 60 fps, webcam at 30 fps; 23.976/29.97/59.94 supported).
 
