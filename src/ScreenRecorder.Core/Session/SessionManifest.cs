@@ -47,7 +47,7 @@ public sealed class SessionManifest
     public sealed class TrackInfo
     {
         public string Id { get; set; } = "";
-        /// <summary>video | audio | mouse</summary>
+        /// <summary>video | audio | mouse | transcript</summary>
         public string Kind { get; set; } = "";
         public string Role { get; set; } = "";
         public string File { get; set; } = "";
@@ -84,6 +84,12 @@ public sealed class SessionManifest
         public long? Rows { get; set; }
         public string? Columns { get; set; }
         public int? SampleRateHz { get; set; }
+
+        // transcript (Rows = captions, Source = id of the audio track)
+        /// <summary>The same subtitles with the timeline's timecode instead of times from zero.</summary>
+        public string? TimecodeFile { get; set; }
+        /// <summary>Language code, or "auto".</summary>
+        public string? Language { get; set; }
 
         public string? Error { get; set; }
     }

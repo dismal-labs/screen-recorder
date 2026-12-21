@@ -18,7 +18,7 @@ FLAVOURS = {
     "small-needs-dotnet10": ["--self-contained", "false"],
 }
 DOCS = ["README.md", "CHANGELOG.md", "GETTING-STARTED.txt"]
-PLUGIN = ["ScreenRecorderCursor.fuse", "Cursor Overlay.setting", "ScreenRecorder Sync Cursor.py", "install.ps1", "README.md"]
+PLUGIN = ["ScreenRecorderCursor.fuse", "Cursor Overlay.setting", "ScreenRecorder Sync Cursor.py", "ScreenRecorder Add Transcript.py", "install.ps1", "README.md"]
 
 
 def version():
