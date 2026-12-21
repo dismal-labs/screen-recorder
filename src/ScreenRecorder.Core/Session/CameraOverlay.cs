@@ -57,7 +57,7 @@ public readonly record struct CameraPlacement(double Zoom, double Pan, double Ti
 /// </summary>
 public static class CircleMatte
 {
-    public static string FileName(string trackId) => $"{trackId}_circle-matte.png";
+    public static string FileName(SessionManifest take, string trackId) => $"{take.FilePrefix}{trackId}_circle-matte.png";
 
     public static void Write(string path, int width, int height)
     {

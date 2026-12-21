@@ -29,7 +29,7 @@ public sealed class LiveTranscriber : IDisposable
         public int Captions { get; internal set; }
     }
 
-    private readonly string _folder;
+    private readonly string _folder, _prefix;
     private readonly Func<ISpeechRecognizer> _open;
     private readonly Action<string> _log;
     private readonly FrameRate _rate;
@@ -58,8 +58,8 @@ public sealed class LiveTranscriber : IDisposable
     /// <summary>What is left after the recording stopped. All tracks share it, like the queue.</summary>
     public FinishStatus FinishStatus => _saved ? FinishStatus.Done : FinishStatus.Transcribing(Volatile.Read(ref _backlogAtStop), Backlog);
 
-    public LiveTranscriber(string folder, Timecode start, FrameRate rate, Func<ISpeechRecognizer> open, Action<string> log) =>
-        (_folder, _start, _rate, _open, _log) = (folder, start, rate, open, log);
+    public LiveTranscriber(string folder, string prefix, Timecode start, FrameRate rate, Func<ISpeechRecognizer> open, Action<string> log) =>
+        (_folder, _prefix, _start, _rate, _open, _log) = (folder, prefix, start, rate, open, log);
 
     /// <summary>Adds an audio track. Returns the sink to write its audio to, which passes everything on to <paramref name="file"/>.</summary>
     public IAudioSink Add(string id, string name, bool loopback, IAudioSink file, int sampleRate, int channels)
@@ -70,7 +70,7 @@ public sealed class LiveTranscriber : IDisposable
             if (_error is not null || !_queue.Writer.TryWrite((track!, chunk))) return;
             Interlocked.Add(ref _queuedSamples, chunk.Samples.Length);
         }, ex => Fail($"Transcribing '{name}' failed: {ex.Message}"));
-        string srt = $"transcript_{id}.srt", timecoded = $"transcript_{id}_timecode.srt";
+        string srt = $"{_prefix}transcript_{id}.srt", timecoded = $"{_prefix}transcript_{id}_timecode.srt";
         track = new Track
         {
             Id = $"transcript-{id}", SourceId = id, Name = name, Loopback = loopback, Sink = sink, File = srt, TimecodeFile = timecoded,
@@ -143,7 +143,7 @@ public sealed class LiveTranscriber : IDisposable
         Volatile.Write(ref _backlogAtStop, Backlog);
         await _worker.ConfigureAwait(false);
         CloseFiles();
-        try { await File.WriteAllTextAsync(Path.Combine(_folder, TextFileName), Script()).ConfigureAwait(false); }
+        try { await File.WriteAllTextAsync(Path.Combine(_folder, _prefix + TextFileName), Script()).ConfigureAwait(false); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Fail("Writing the transcript failed: " + ex.Message); }
         _saved = true;
     }

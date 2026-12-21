@@ -17,13 +17,15 @@ namespace ScreenRecorder.Core.Session;
 /// </summary>
 public static class OtioWriter
 {
+    public static string FileName(SessionManifest take) => take.FilePrefix + "timeline.otio";
+
     private const int CompositeForeground = 27, CompositeAlpha = 28, ScaleFit = 2;
 
     /// <summary>Writes the timeline and the matte images it refers to.</summary>
     public static async Task WriteAsync(string path, SessionManifest manifest, string sessionFolder, FrameRate masterRate, CancellationToken ct = default)
     {
         foreach (var t in manifest.Tracks.Where(t => IsCircle(manifest, t)))
-            CircleMatte.Write(Path.Combine(sessionFolder, CircleMatte.FileName(t.Id)), t.Width!.Value, t.Height!.Value);
+            CircleMatte.Write(Path.Combine(sessionFolder, CircleMatte.FileName(manifest, t.Id)), t.Width!.Value, t.Height!.Value);
         await File.WriteAllTextAsync(path, Build(manifest, sessionFolder, masterRate), ct);
     }
 
@@ -138,7 +140,7 @@ public static class OtioWriter
         // A still has one frame and no timecode; the clip holds it for the whole take.
         JsonObject MatteClip(SessionManifest.TrackInfo camera, JsonArray effects)
         {
-            var file = CircleMatte.FileName(camera.Id);
+            var file = CircleMatte.FileName(manifest, camera.Id);
             return new JsonObject
             {
                 ["OTIO_SCHEMA"] = "Clip.1",

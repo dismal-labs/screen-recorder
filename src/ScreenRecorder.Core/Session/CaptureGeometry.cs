@@ -50,6 +50,13 @@ public static class FileNames
         return s.Length == 0 ? "untitled" : s;
     }
 
+    /// <summary>
+    /// Starts the name of every file of a take except session.json (which tools look for), so no two takes share one. DaVinci Resolve takes files of the
+    /// same name and start timecode for the same media, whatever folder they are in, and would show an older take.
+    /// At the front, because a number at the end of a still's name makes it part of an image sequence.
+    /// </summary>
+    public static string TakePrefix(DateTime local) => local.ToString("yyyyMMdd_HHmmss_", System.Globalization.CultureInfo.InvariantCulture);
+
     public static string SessionFolderName(DateTime local, string? project)
     {
         var stamp = local.ToString("yyyy-MM-dd_HH-mm-ss", System.Globalization.CultureInfo.InvariantCulture);

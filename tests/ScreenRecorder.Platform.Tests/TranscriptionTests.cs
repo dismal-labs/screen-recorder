@@ -35,7 +35,7 @@ public class TranscriptionTests : IDisposable
         Enumerable.Range(0, (int)(seconds * rate)).Select(i => 0.3f * MathF.Sin(i * 0.1f)).ToArray();
 
     private LiveTranscriber Create(ISpeechRecognizer r) =>
-        new(_dir, new Timecode(10, 0, 0, 0, false), FrameRate.Fps30, () => r, _ => { });
+        new(_dir, "", new Timecode(10, 0, 0, 0, false), FrameRate.Fps30, () => r, _ => { });
 
     private string Read(string file) => File.ReadAllText(Path.Combine(_dir, file));
 
@@ -188,7 +188,12 @@ public class TranscriptionTests : IDisposable
         await Task.Delay(TimeSpan.FromSeconds(seconds));
         var status = session.Status();
         Assert.Contains(status.Tracks, t => t.Kind == TrackKind.Transcript);
-        return (await session.StopAsync(), session.Folder, status.Caption);
+        var manifest = await session.StopAsync();
+        Assert.Equal(Path.GetFileName(session.Folder).Replace("-", "") + "_", manifest.FilePrefix);
+        Assert.All(Directory.GetFiles(session.Folder), f => Assert.True(Path.GetFileName(f) == "session.json" || Path.GetFileName(f).StartsWith(manifest.FilePrefix), f));
+        Assert.All(manifest.Tracks, t => Assert.StartsWith(manifest.FilePrefix, t.File));
+        Assert.All(manifest.Tracks, t => Assert.True(File.Exists(Path.Combine(session.Folder, t.File))));
+        return (manifest, session.Folder, status.Caption);
     }
 
     [Fact]
@@ -227,7 +232,7 @@ public class TranscriptionTests : IDisposable
         Assert.Contains("ask what you can do for your country", text);
         var first = TimeSpan.ParseExact(Regex.Match(srt, @"\d\d:\d\d:\d\d,\d{3}").Value, @"hh\:mm\:ss\,fff", null).TotalSeconds;
         Assert.InRange(first, 1.7, 2.8); // speech begins about 0.3 s into the sample
-        Assert.Contains("country", File.ReadAllText(Path.Combine(folder, "transcript.txt")));
+        Assert.Contains("country", File.ReadAllText(Directory.GetFiles(folder, "*_transcript.txt").Single()));
         if (Environment.GetEnvironmentVariable("SCREENRECORDER_KEEP") is { Length: > 0 } keep)
             foreach (var f in Directory.GetFiles(folder)) File.Copy(f, Path.Combine(keep, Path.GetFileName(f)), true);
     }
