@@ -46,11 +46,12 @@ public sealed class AudioTrackRecorder : IDisposable
     }
 
     /// <summary>Creates the output file; packets from T0 onward are written.</summary>
-    public void Begin(string path, OutputSampleFormat format, BwfMetadata meta)
+    /// <param name="tap">Optionally wraps the file, to also use the aligned audio elsewhere.</param>
+    public void Begin(string path, OutputSampleFormat format, BwfMetadata meta, Func<IAudioSink, IAudioSink>? tap = null)
     {
         FilePath = path;
         _writer = new BwfWavWriter(path, SampleRate, Channels, format, meta);
-        _aligner = new AudioAligner(_clock, SampleRate, Channels, _writer, _alignerOptions);
+        _aligner = new AudioAligner(_clock, SampleRate, Channels, tap?.Invoke(_writer) ?? _writer, _alignerOptions);
     }
 
     private void OnPacket(ReadOnlySpan<float> interleaved, long firstFrameTicks)

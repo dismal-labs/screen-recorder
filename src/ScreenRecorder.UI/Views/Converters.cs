@@ -17,7 +17,8 @@ public static class Converters
 
     /// <summary>"45,261 frames, 4 late"</summary>
     public static readonly IValueConverter TrackCount = new FuncValueConverter<TrackStatus?, string>(t => t is null ? "" :
-        $"{t.Count:N0} {t.Kind switch { TrackKind.Video => "frames", TrackKind.Audio => "samples", _ => "rows" }}" + (t.LateFrames > 0 ? $", {t.LateFrames:N0} late" : ""));
+        $"{t.Count:N0} {t.Kind switch { TrackKind.Video => "frames", TrackKind.Audio => "samples", TrackKind.Transcript => "captions", _ => "rows" }}" +
+        (t.LateFrames > 0 ? $", {t.LateFrames:N0} late" : "") + (t.Behind >= 30 ? $", {t.Behind:N0} s behind" : ""));
 
     public static readonly IValueConverter IsPositive = new FuncValueConverter<long, bool>(n => n > 0);
 }

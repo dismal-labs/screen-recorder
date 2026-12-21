@@ -1,4 +1,4 @@
-# Installs the ScreenRecorder Cursor Overlay plugin into DaVinci Resolve (current user).
+# Installs the ScreenRecorder Cursor Overlay plugin and scripts into DaVinci Resolve (current user).
 # Then restart Resolve.
 $ErrorActionPreference = 'Stop'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -7,7 +7,8 @@ $fusion = Join-Path $env:APPDATA 'Blackmagic Design\DaVinci Resolve\Support\Fusi
 $targets = @(
   @{ From = 'ScreenRecorderCursor.fuse';          To = 'Fuses' },
   @{ From = 'Cursor Overlay.setting';             To = 'Templates\Edit\Generators' },
-  @{ From = 'ScreenRecorder Sync Cursor.py';      To = 'Scripts\Edit' }
+  @{ From = 'ScreenRecorder Sync Cursor.py';      To = 'Scripts\Edit' },
+  @{ From = 'ScreenRecorder Add Transcript.py';   To = 'Scripts\Edit' }
 )
 foreach ($t in $targets) {
   $dir = Join-Path $fusion $t.To
@@ -25,4 +26,4 @@ try {
 } catch {
   Write-Host "(Skipped $shared - run as administrator if the Fuse doesn't appear.)"
 }
-Write-Host "`nRestart DaVinci Resolve. Then: Effects > Generators > 'Cursor Overlay', and Workspace > Scripts > Edit > 'ScreenRecorder Sync Cursor'."
+Write-Host "`nRestart DaVinci Resolve. Then: Effects > Generators > 'Cursor Overlay', and Workspace > Scripts > Edit > 'ScreenRecorder Sync Cursor' or 'ScreenRecorder Add Transcript'."
