@@ -34,6 +34,12 @@ public sealed class VideoTrackRecorder : IDisposable
     public long RepeatedFrames { get; private set; }
     /// <summary>Frames that repeat an earlier picture because the pacer or the encoder didn't keep up.</summary>
     public long LateFrames { get; private set; }
+    /// <summary>The part of <see cref="LateFrames"/> where the encoder had no room for a new picture.</summary>
+    public long EncoderRepeats { get; private set; }
+    /// <summary>Longest time a camera delivered nothing new. Screens are allowed to be still, so it stays 0 for them.</summary>
+    public TimeSpan LongestStall { get; private set; }
+    /// <summary>Set while a camera delivers nothing.</summary>
+    public string? Stall { get; private set; }
     public string? Error => _error ?? _sink?.Error;
     /// <summary>The encoder that actually runs (which OS encoder, PNG, or ffmpeg).</summary>
     public string? EncoderDescription => _sink?.Description;
@@ -76,6 +82,7 @@ public sealed class VideoTrackRecorder : IDisposable
         var buffer = new byte[_job.Width * _job.Height * 4];
         var sink = _sink!;
         long next = 0;
+        long lastPicture = 0; // frame index
         bool waiting = true; // the buffer holds a picture the encoder hasn't got yet (black at first)
         try
         {
@@ -94,7 +101,7 @@ public sealed class VideoTrackRecorder : IDisposable
 
                 if (_source.TryCopyLatest(buffer, out var isNew))
                 {
-                    if (isNew) waiting = true;
+                    if (isNew) (waiting, lastPicture) = (true, due);
                     else RepeatedFrames++;
                 }
                 else
@@ -109,10 +116,12 @@ public sealed class VideoTrackRecorder : IDisposable
                     {
                         sink.RepeatFrame();
                         if (waiting || n > next) LateFrames++;
+                        if (waiting) EncoderRepeats++;
                     }
                     FramesWritten++;
                 }
                 next = due;
+                if (_source is ICameraSource) CheckCamera((next - lastPicture) / rate.Value);
 
                 if (!_fallingBehind && waiting)
                 {
@@ -126,6 +135,18 @@ public sealed class VideoTrackRecorder : IDisposable
             _error = sink.Error ?? $"Encoder failed: {ex.Message}";
             _log($"[{Id}] {_error}");
         }
+    }
+
+    private void CheckCamera(double still)
+    {
+        if (still < 1)
+        {
+            if (Stall is not null) _log($"[{Id}] the camera delivers pictures again.");
+            Stall = null;
+            return;
+        }
+        if (still > LongestStall.TotalSeconds) LongestStall = TimeSpan.FromSeconds(still);
+        if (Stall is null) _log($"[{Id}] {Stall = "The camera has stopped delivering pictures; the video is frozen."}");
     }
 
     /// <summary>Waits for the pacer to reach the stop point, then lets the encoder finalise the file.</summary>

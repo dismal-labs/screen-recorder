@@ -251,7 +251,7 @@ public sealed class RecordingSession : IRecordingSession
         foreach (var v in _video)
         {
             var name = v == _screen ? "Screen" : _cameraTracks.FirstOrDefault(c => c.Rec == v).Cam?.DeviceName ?? v.Id;
-            list.Add(() => new TrackStatus(v.Id, TrackKind.Video, name, v.FramesWritten, v.LateFrames, v.Error ?? v.Source.Error));
+            list.Add(() => new TrackStatus(v.Id, TrackKind.Video, name, v.FramesWritten, v.LateFrames, v.Error ?? v.Source.Error ?? v.Stall));
         }
         foreach (var a in _audio)
             list.Add(() => new TrackStatus(a.Id, TrackKind.Audio, a.DeviceName, a.Stats?.FramesWritten ?? 0, 0, a.Error));
@@ -360,8 +360,10 @@ public sealed class RecordingSession : IRecordingSession
                             : "Desktop coordinates in points; multiply by displayScale for pixels.",
                 };
             }
-            if (v.LateFrames > v.FramesWritten / 10)
-                m.Warnings.Add($"{v.Id}: the encoder could not keep up, so the video stutters: {v.LateFrames} of {v.FramesWritten} frames repeat an earlier one. Use a smaller size, a lower frame rate or a faster encoder.");
+            if (v.LongestStall > TimeSpan.Zero)
+                m.Warnings.Add(string.Create(CultureInfo.InvariantCulture, $"{v.Id}: the camera stopped delivering pictures for up to {v.LongestStall.TotalSeconds:0.0} s, so the video is frozen there. Check the camera, or use a smaller size or a lower frame rate."));
+            if (v.EncoderRepeats > v.FramesWritten / 10)
+                m.Warnings.Add($"{v.Id}: the encoder could not keep up, so the video stutters: {v.EncoderRepeats} of {v.FramesWritten} frames repeat an earlier one. Use a smaller size, a lower frame rate or a faster encoder.");
             else if (v.LateFrames > 0)
                 m.Warnings.Add($"{v.Id}: {v.LateFrames} frames were emitted late (encoder or system could not keep up). Timing is preserved but motion may stutter; try a GPU encoder or a lower frame rate.");
             if (t.Error is not null) m.Warnings.Add($"{v.Id}: {t.Error}");

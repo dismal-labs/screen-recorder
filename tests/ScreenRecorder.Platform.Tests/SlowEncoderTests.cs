@@ -25,25 +25,26 @@ public class SlowEncoderTests
     }
 
     /// <summary>A new, numbered picture every time.</summary>
-    private sealed class Camera : IFrameSource
+    private sealed class Camera(int stopAfter) : ICameraSource
     {
         private int _n;
         public int Width => W;
         public int Height => H;
         public bool HasFrame => true;
         public string? Error => null;
+        public string? ModeDescription => null;
         public void Start() { }
-        public bool TryCopyLatest(Span<byte> destination, out bool isNew) => isNew = BitConverter.TryWriteBytes(destination, ++_n);
+        public bool TryCopyLatest(Span<byte> destination, out bool isNew) => isNew = _n < stopAfter && BitConverter.TryWriteBytes(destination, ++_n);
         public void Dispose() { }
     }
 
-    private static (VideoTrackRecorder Track, SlowSink Sink) Record(int encodeMs, double seconds)
+    private static (VideoTrackRecorder Track, SlowSink Sink) Record(int encodeMs, double seconds, int stopAfter = int.MaxValue)
     {
         var sink = new SlowSink(encodeMs);
         var backend = PreviewInputsTests.Backend.Create((_, _) => sink);
         var clock = new SessionClock(StopwatchClock.Instance);
         var preset = EncoderPreset.All.First(p => p.Backend == EncoderBackend.Native);
-        var track = new VideoTrackRecorder("camera-1", new Camera(), clock,
+        var track = new VideoTrackRecorder("camera-1", new Camera(stopAfter), clock,
             new RawVideoEncodeJob(W, H, FrameRate.Fps60, preset, default, default, "t", "t.mov"), backend, null, _ => { });
         track.StartEncoder();
         clock.SetOrigin(clock.Clock.Now, DateTime.UtcNow);
@@ -63,10 +64,23 @@ public class SlowEncoderTests
             Assert.Null(track.Error);
             Assert.InRange(track.FramesWritten, 290, 330);
             Assert.Equal(track.FramesWritten, sink.FramesEncoded); // the timeline is complete
-            Assert.True(track.LateFrames > 0);
+            Assert.True(track.EncoderRepeats > 0);
+            Assert.Equal(TimeSpan.Zero, track.LongestStall);
             Assert.Equal(sink.Pictures.Order(), sink.Pictures);
             var longest = sink.Pictures.GroupBy(p => p).Max(g => g.Count());
             Assert.True(longest <= 15, $"one picture was held for {longest} frames");
+        }
+    }
+
+    [Fact]
+    public void A_camera_that_stops_is_reported_and_not_blamed_on_the_encoder()
+    {
+        var (track, _) = Record(encodeMs: 0, seconds: 2.5, stopAfter: 30);
+        using (track)
+        {
+            Assert.NotNull(track.Stall);
+            Assert.InRange(track.LongestStall.TotalSeconds, 1.5, 2.6);
+            Assert.Equal(0, track.EncoderRepeats);
         }
     }
 
