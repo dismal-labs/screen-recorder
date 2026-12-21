@@ -16,6 +16,7 @@ public sealed class AudioTrackRecorder : IDisposable
     private BwfWavWriter? _writer;
     private string? _writeError;
     private bool _disposed;
+    private volatile bool _finished;
 
     public string Id { get; }
     public string DeviceName { get; }
@@ -26,6 +27,7 @@ public sealed class AudioTrackRecorder : IDisposable
     public string? FilePath { get; private set; }
     public long DiscontinuityPackets => _capture.DiscontinuityPackets;
     public long TimestampErrors => _capture.TimestampErrors;
+    public FinishStatus? FinishStatus => _clock.StopTicks is null ? null : _finished ? FinishStatus.Done : FinishStatus.Saving;
     public AudioAlignerStats? Stats => _aligner?.Stats;
 
     public AudioTrackRecorder(string id, string deviceName, bool loopback, IAudioCapture capture, SessionClock clock, AudioAlignerOptions alignerOptions)
@@ -77,6 +79,7 @@ public sealed class AudioTrackRecorder : IDisposable
         }
         catch (Exception ex) { _writeError ??= $"Finishing the audio of '{DeviceName}' failed: {ex.Message}"; }
         _writer = null;
+        _finished = true;
     }
 
     public void Dispose()

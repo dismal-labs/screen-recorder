@@ -1,5 +1,6 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using System.Collections.ObjectModel;
 using ScreenRecorder.Core.Overlay;
 using ScreenRecorder.Core.Session;
 using ScreenRecorder.Recording;
@@ -40,7 +41,7 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty] public partial DialogViewModel? Dialog { get; set; }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsIdle), nameof(IsRecording), nameof(IsBusy), nameof(RecordButtonText))]
+    [NotifyPropertyChangedFor(nameof(IsIdle), nameof(IsRecording), nameof(IsBusy), nameof(IsFinishing), nameof(RecordButtonText))]
     [NotifyCanExecuteChangedFor(nameof(StartStopCommand), nameof(RenderOverlayCommand), nameof(PreviewCommand))]
     public partial RecorderState State { get; set; }
 
@@ -49,6 +50,15 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty] public partial string TimecodeText { get; set; } = "";
     [ObservableProperty] public partial string LiveHeading { get; set; } = "";
     [ObservableProperty] public partial IReadOnlyList<TrackStatus> Tracks { get; set; } = [];
+    /// <summary>One bar per file while <see cref="IsFinishing"/>.</summary>
+    public ObservableCollection<FinishItemViewModel> FinishItems { get; } = [];
+    /// <summary>The log in the recording view. Opens by itself when a track reports a problem.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(LogButtonText))]
+    public partial bool IsLogOpen { get; set; }
+    public string LogButtonText => IsLogOpen ? "Hide log" : "Show log";
+    private readonly HashSet<string> _failedTracks = [];
+    private FinishItemViewModel? _cursorItem;
     [ObservableProperty] public partial bool HasHotkey { get; set; }
     [ObservableProperty] public partial string? LastFolder { get; set; }
 
@@ -64,6 +74,7 @@ public sealed partial class MainViewModel : ObservableObject
     public bool IsIdle => State == RecorderState.Idle;
     public bool IsRecording => State == RecorderState.Recording;
     public bool IsBusy => State is RecorderState.Starting or RecorderState.Finishing;
+    public bool IsFinishing => State == RecorderState.Finishing;
     public string RecordButtonText => State switch
     {
         RecorderState.Starting => "Cancel",
@@ -292,6 +303,8 @@ public sealed partial class MainViewModel : ObservableObject
         Clock = "00:00:00";
         TimecodeText = "";
         Tracks = [];
+        IsLogOpen = false;
+        _failedTracks.Clear();
         LiveHeading = "Getting ready…";
         using var cts = _startCts = new CancellationTokenSource();
         try
@@ -351,11 +364,17 @@ public sealed partial class MainViewModel : ObservableObject
     private async Task StopAsync()
     {
         if (_session is not { } session || State != RecorderState.Recording) return;
+        FinishItems.Clear();
+        _cursorItem = null;
+        LiveHeading = "Finishing…";
         State = RecorderState.Finishing;
-        LiveHeading = "Stopping…";
         try
         {
-            var manifest = await session.StopAsync(new Progress<string>(m => { if (State == RecorderState.Finishing) LiveHeading = m; }));
+            var stopping = session.StopAsync();
+            UpdateLive();
+            if (WillRenderCursor) FinishItems.Add(_cursorItem = new FinishItemViewModel("cursor", "Cursor video") { Text = "Waiting for the recording" });
+            var manifest = await stopping;
+            UpdateLive();
             Log($"Saved {manifest.Tracks.Count} tracks, {manifest.DurationSeconds:0.00} s, start TC {manifest.Timecode.MasterStart} → {session.Folder}");
             foreach (var t in manifest.Tracks)
                 Log($"   {t.Kind,-5} {t.File}  {(t.Frames is { } f ? $"{f} frames" : t.SampleFrames is { } sf ? $"{sf} samples" : t.Rows is { } r ? $"{r} rows" : "")}  TC {t.StartTimecode}{(t.Error is null ? "" : "  ERROR: " + t.Error)}");
@@ -370,7 +389,7 @@ public sealed partial class MainViewModel : ObservableObject
                     Log("Cursor is burned into the video, so the cursor video wasn't rendered (it would show a second cursor). Use 'Render for an older recording' on the Mouse page if you want it anyway.");
                 else
                 {
-                    LiveHeading = "Rendering cursor video…";
+                    LiveHeading = "Rendering the cursor video…";
                     await RenderAsync(session.Folder);
                 }
             }
@@ -415,8 +434,7 @@ public sealed partial class MainViewModel : ObservableObject
             var progress = new Progress<double>(p =>
             {
                 if (!IsRenderingOverlay) return;
-                var text = $"Rendering cursor video… {p:P0}";
-                if (State == RecorderState.Finishing) LiveHeading = text; else if (IsIdle) StatusText = text;
+                if (IsFinishing) _cursorItem?.Render(p); else if (IsIdle) StatusText = $"Rendering cursor video… {p:P0}";
             });
             var codec = CursorOverlayExporter.EffectiveCodec(_settings.Mouse.OverlayCodec, Ffmpeg.IsInstalled);
             if (codec != _settings.Mouse.OverlayCodec) Log("ffmpeg isn't installed: writing the cursor video as PNG-in-MOV (built in).");
@@ -437,9 +455,17 @@ public sealed partial class MainViewModel : ObservableObject
     /// <summary>Polled by the window while a session is running.</summary>
     public void UpdateLive()
     {
-        if (_session is null || State is not (RecorderState.Starting or RecorderState.Recording)) return;
+        if (_session is null || IsIdle) return;
         var s = _session.Status();
         Tracks = s.Tracks;
+        // Once per track, so that it stays closed if the user closes it.
+        foreach (var t in s.Tracks.Where(t => t.Error is not null))
+            if (_failedTracks.Add(t.Id)) IsLogOpen = true;
+        if (IsFinishing)
+        {
+            UpdateFinishing(s);
+            return;
+        }
         LiveHeading = s.Phase switch
         {
             _ when _startCts?.IsCancellationRequested == true => LiveHeading,
@@ -451,6 +477,24 @@ public sealed partial class MainViewModel : ObservableObject
         Clock = s.Elapsed.TotalHours >= 100 ? s.Elapsed.ToString(@"d\.hh\:mm\:ss") : $"{(int)s.Elapsed.TotalHours:00}:{s.Elapsed:mm\\:ss}";
         TimecodeText = s.Timecode ?? "";
     }
+
+    private bool WillRenderCursor => _settings.Mouse is { Enabled: true, RenderOverlay: true } && _settings.Screen is { Enabled: true, CaptureCursor: false };
+
+    // The items are kept and updated, not replaced, so that the bars can animate.
+    private void UpdateFinishing(RecordingStatus s)
+    {
+        var at = 0;
+        foreach (var t in s.Tracks.Where(t => t.Finish is not null))
+        {
+            if (at == FinishItems.Count || FinishItems[at].Id != t.Id) FinishItems.Insert(at, new FinishItemViewModel(t.Id, t.Name));
+            FinishItems[at++].Update(t);
+        }
+        var done = FinishItems.Take(at).Count(i => i.IsDone);
+        if (!IsRenderingOverlay) LiveHeading = $"Finishing… {done} of {at} files done";
+    }
+
+    [RelayCommand]
+    private void ToggleLog() => IsLogOpen = !IsLogOpen;
 
     [RelayCommand]
     private void OpenLastFolder()

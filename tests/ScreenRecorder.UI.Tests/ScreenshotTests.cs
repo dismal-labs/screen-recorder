@@ -4,6 +4,7 @@ using Avalonia.Styling;
 using Avalonia.Threading;
 using ScreenRecorder.Core.Session;
 using ScreenRecorder.Core.Video;
+using ScreenRecorder.Recording;
 using ScreenRecorder.UI.ViewModels;
 using ScreenRecorder.UI.Views;
 
@@ -72,7 +73,17 @@ public class ScreenshotTests : UiTest
             await Shoot(w, $"{theme}-dialog");
             vm.Dialog!.CancelCommand.Execute(null);
             await Until(() => vm.Dialog is null);
+            var session = Backend.Session;
+            session.StopGate = new TaskCompletionSource();
+            session.Finish["screen"] = FinishStatus.Encoding(45000, 45160, 45261);
+            session.Finish["camera-1"] = FinishStatus.Saving;
             vm.StartStopCommand.Execute(null);
+            await Shoot(w, $"{theme}-finishing");
+            session.Errors["camera-1"] = "ffmpeg exited with code 1: No space left on device";
+            session.Finish["camera-1"] = FinishStatus.Done;
+            await Until(() => vm.IsLogOpen);
+            await Shoot(w, $"{theme}-finishing-problem");
+            session.StopGate.SetResult();
             await Until(() => vm.IsIdle);
             await Shoot(w, $"{theme}-saved");
         }, settings);

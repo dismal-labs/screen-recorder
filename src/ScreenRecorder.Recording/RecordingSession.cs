@@ -34,7 +34,7 @@ public sealed class RecordingSession : IRecordingSession
     private IScreenSource? _screenSource;
     private IDisposable? _timerResolution;
     private double _originSeconds;
-    private volatile bool _started, _stopped, _disposed;
+    private volatile bool _started, _stopped, _mouseSaved, _disposed;
     // Replaced as a whole once the tracks exist, so Status() can be polled from the UI thread at any time.
     private volatile IReadOnlyList<Func<TrackStatus>> _status = [];
 
@@ -251,34 +251,34 @@ public sealed class RecordingSession : IRecordingSession
         foreach (var v in _video)
         {
             var name = v == _screen ? "Screen" : _cameraTracks.FirstOrDefault(c => c.Rec == v).Cam?.DeviceName ?? v.Id;
-            list.Add(() => new TrackStatus(v.Id, TrackKind.Video, name, v.FramesWritten, v.LateFrames, v.Error ?? v.Source.Error));
+            list.Add(() => new TrackStatus(v.Id, TrackKind.Video, name, v.FramesWritten, v.LateFrames, v.Error ?? v.Source.Error, v.FinishStatus));
         }
         foreach (var a in _audio)
-            list.Add(() => new TrackStatus(a.Id, TrackKind.Audio, a.DeviceName, a.Stats?.FramesWritten ?? 0, 0, a.Error));
+            list.Add(() => new TrackStatus(a.Id, TrackKind.Audio, a.DeviceName, a.Stats?.FramesWritten ?? 0, 0, a.Error, a.FinishStatus));
         if (_mouse is { } m)
-            list.Add(() => new TrackStatus("mouse", TrackKind.Mouse, "Mouse", m.Rows, 0, m.Error));
+            list.Add(() => new TrackStatus("mouse", TrackKind.Mouse, "Mouse", m.Rows, 0, m.Error,
+                !_stopped ? null : _mouseSaved ? FinishStatus.Done : FinishStatus.Saving));
         return list;
     }
 
-    public async Task<SessionManifest> StopAsync(IProgress<string>? progress = null)
+    public async Task<SessionManifest> StopAsync()
     {
         if (_stopped) throw new InvalidOperationException("Already stopped.");
         _stopped = true;
         Clock.SetStop(Clock.Clock.Now + Clock.Frequency / 5); // 200 ms ahead so every track sees the same stop
-        progress?.Report("Stopping…");
 
         await Task.Run(() =>
         {
             var videoTasks = _video.Select(v => Task.Run(() => v.Finish(TimeSpan.FromMinutes(30)))).ToArray();
             Parallel.ForEach(_audio, a => a.Finish());
-            _mouse?.Stop();
-            progress?.Report("Finishing encodes…");
-            Task.WaitAll(videoTasks);
             if (_mouse is not null)
             {
+                _mouse.Stop();
                 try { MouseTrackFile.SortByTime(Path.Combine(Folder, "mouse.csv")); }
                 catch (Exception ex) { _warnings.Add($"Could not sort mouse track: {ex.Message}"); }
+                _mouseSaved = true;
             }
+            Task.WaitAll(videoTasks);
             foreach (var v in _video) v.Source.Dispose();
         });
 
