@@ -24,6 +24,7 @@ FLAVOURS = {
 }
 DOCS = ["README.md", "CHANGELOG.md", "GETTING-STARTED.txt"]
 PLUGIN = ["ScreenRecorderCursor.fuse", "Cursor Overlay.setting", "ScreenRecorder Sync Cursor.py", "ScreenRecorder Add Transcript.py", "install.ps1", "README.md"]
+LINUX_MENU = ["ScreenRecorder.svg", "ScreenRecorder.png", "add-to-menu.sh"]
 
 
 def version():
@@ -35,7 +36,7 @@ def tar_entry(info):
     """Same owner and modes whatever system this runs on (Windows has no executable bit)."""
     info.uid = info.gid = 0
     info.uname = info.gname = ""
-    executable = info.isdir() or os.path.basename(info.name) in ("ScreenRecorder", "cursor-overlay")
+    executable = info.isdir() or os.path.basename(info.name) in ("ScreenRecorder", "cursor-overlay", "add-to-menu.sh")
     info.mode = 0o755 if executable else 0o644
     return info
 
@@ -78,6 +79,9 @@ def main():
             os.makedirs(os.path.join(stage, "resolve"))
             for f in DOCS:
                 shutil.copy(os.path.join(ROOT, f), stage)
+            if runtime.startswith("linux"):
+                for f in LINUX_MENU:
+                    shutil.copy(os.path.join(ROOT, "assets", f), stage)
             for f in PLUGIN:
                 shutil.copy(os.path.join(ROOT, "resolve", f), os.path.join(stage, "resolve"))
             path = archive(stage, label, f"ScreenRecorder-{v}")

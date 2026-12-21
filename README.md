@@ -1,3 +1,5 @@
+<img src="assets/ScreenRecorder.svg" alt="" width="96">
+
 # ScreenRecorder
 
 A recorder for Windows, macOS and Linux that captures every source as a **separate, time-aligned track** for later editing:
@@ -41,7 +43,7 @@ Each video track has its own frame rate (e.g. screen at 60 fps, webcam at 30 fps
 
 ### Building
 
-.NET 10 SDK. `publish.ps1` on Windows, `./publish.sh` on macOS and Linux; both write to `artifacts/`. Everything also compiles on any of the three systems. On macOS set `CODESIGN_IDENTITY` to a signing certificate, or macOS asks for the permissions again after every build.
+.NET 10 SDK. `publish.ps1` on Windows, `./publish.sh` on macOS and Linux; both write to `artifacts/`. Everything also compiles on any of the three systems. On macOS set `CODESIGN_IDENTITY` to a signing certificate, or macOS asks for the permissions again after every build. On Linux, run `add-to-menu.sh` in the published folder to get ScreenRecorder and its icon in the applications menu.
 
 ## Using it
 
@@ -55,7 +57,7 @@ Each video track has its own frame rate (e.g. screen at 60 fps, webcam at 30 fps
 8. **Cursor**: choose *Not in video – separate track only* (default) or *In the video (burned in)*. Either way the mouse is also recorded separately in `mouse.csv`. Keep it out of the video if you want to restyle, smooth or zoom on the cursor in the edit.
 9. Press **Start** or **Ctrl+Alt+R** (Control+Option+R on macOS) from anywhere. Press again to stop. Each take goes into its own folder under the output folder.
 
-By default the recorder window hides itself from captures on Windows and macOS. Linux can't do that, so minimise it or record a window.
+By default the recorder window is left out of its own recordings and layout previews on Windows and macOS. On Windows, other programs such as screenshot tools can't see it during that time either, but they can whenever ScreenRecorder isn't capturing the screen. Linux can't do that, so minimise it or record a window.
 
 ## Transcript
 
@@ -237,6 +239,7 @@ src/ScreenRecorder.UI     the Avalonia interface; knows only IPlatformBackend
 src/ScreenRecorder.App    the executable: picks the backend and starts the UI
 src/ScreenRecorder.Overlay  `cursor-overlay` CLI (renders cursor-overlay.mov)
 tools/ScreenRecorder.Smoke  `sr-smoke`: lists devices, tests encoders and records without the UI
+assets/                   the app icon in every format, drawn by `dotnet run tools/icon.cs`
 tests/                    xUnit tests. The ffmpeg integration tests run when
                           SCREENRECORDER_FFMPEG points to ffmpeg (ffprobe alongside), the speech recognition test when
                           SCREENRECORDER_WHISPER_MODEL and SCREENRECORDER_WHISPER_WAV are set.

@@ -3,18 +3,30 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.VisualTree;
+using ScreenRecorder.Core.Mouse;
 using ScreenRecorder.Core.Overlay;
 using ScreenRecorder.Core.Session;
 using ScreenRecorder.Core.Timing;
 using ScreenRecorder.Core.Transcription;
 using ScreenRecorder.Core.Video;
 using ScreenRecorder.Recording;
+using ScreenRecorder.UI.Backend;
+using ScreenRecorder.UI.ViewModels;
 using ScreenRecorder.UI.Views;
 
 namespace ScreenRecorder.UI.Tests;
 
 public class MainWindowTests : UiTest
 {
+    [Fact]
+    public Task WindowsHaveTheAppIcon() => Run(async w =>
+    {
+        Assert.NotNull(w.Icon);
+        w.ViewModel.PreviewCommand.Execute(null);
+        await Until(() => Viewer is not null && w.ViewModel.PreviewCommand.CanExecute(null));
+        Assert.NotNull(Viewer!.Icon);
+    });
+
     [Fact]
     public async Task SettingsSurviveOpeningEveryPageAndClosing()
     {
@@ -397,4 +409,116 @@ public class MainWindowTests : UiTest
         box.Value = null; // emptied while typing: keeps the last number
         Assert.Equal(1920, vm.RegionWidth);
     });
+
+    [Fact]
+    public Task TheWindowIsOnlyHiddenWhileItsScreenIsCaptured() => Run(async w =>
+    {
+        var vm = w.ViewModel;
+        bool Hidden() => vm.Output.CapturingScreen; // headless windows have no handle to hide
+        async Task Toggle(Func<bool> until) { vm.StartStopCommand.Execute(null); await Until(until); }
+
+        Assert.False(Hidden());
+
+        Backend.Session.StartGate = new TaskCompletionSource();
+        vm.StartStopCommand.Execute(null);
+        await Until(Hidden); // before the capture opens
+        Backend.Session.StartGate.SetResult();
+        await Until(() => vm.IsRecording);
+        Assert.True(Hidden());
+        await Toggle(() => vm.IsIdle);
+        Assert.False(Hidden());
+
+        Backend.Session.StartError = new InvalidOperationException("No.");
+        await Toggle(() => vm.Dialog is not null);
+        Assert.False(Hidden());
+        vm.Dialog!.CancelCommand.Execute(null);
+        await Until(() => vm.Dialog is null);
+        Backend.Session.StartError = null;
+
+        vm.PreviewCommand.Execute(null);
+        await Until(() => Viewer is not null && !vm.IsOpeningPreview);
+        Assert.True(Hidden());
+        Viewer!.Close();
+        await Until(() => !Hidden());
+
+        vm.Screen.Source = CaptureSourceKind.Window;
+        await Toggle(() => vm.IsRecording);
+        Assert.False(Hidden());
+        await Toggle(() => vm.IsIdle);
+
+        vm.Screen.Source = CaptureSourceKind.Monitor;
+        Backend.Session.StopError = new IOException("Disk full.");
+        await Toggle(() => vm.IsRecording);
+        Assert.True(Hidden());
+        await Toggle(() => vm.Dialog is not null);
+        Assert.False(Hidden());
+        vm.Dialog!.CancelCommand.Execute(null);
+        await Until(() => vm.Dialog is null);
+    });
+
+    [Fact]
+    public Task AnOpenViewerAndALateTranscriptHideTheWindowOnlyAsNeeded() => Run(async w =>
+    {
+        var vm = w.ViewModel;
+        vm.PreviewCommand.Execute(null);
+        await Until(() => Viewer is not null && !vm.IsOpeningPreview);
+        Assert.True(vm.Output.CapturingScreen);
+
+        // The viewer now shows the recording, which is of a single window, and goes on with that window.
+        vm.Screen.Source = CaptureSourceKind.Window;
+        vm.StartStopCommand.Execute(null);
+        await Until(() => vm.IsRecording);
+        Assert.NotNull(Viewer);
+        Assert.False(vm.Output.CapturingScreen);
+        vm.StartStopCommand.Execute(null);
+        await Until(() => vm.IsIdle);
+        Assert.False(vm.Output.CapturingScreen);
+
+        vm.Screen.Source = CaptureSourceKind.Monitor;
+        vm.StartStopCommand.Execute(null);
+        await Until(() => vm.IsRecording);
+        vm.StartStopCommand.Execute(null);
+        await Until(() => vm.IsIdle);
+        Assert.True(vm.Output.CapturingScreen); // the viewer captures the monitor itself again
+        Viewer!.Close();
+        await Until(() => !vm.Output.CapturingScreen);
+
+        Backend.Session.TranscriptGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        vm.StartStopCommand.Execute(null);
+        await Until(() => vm.IsRecording);
+        Assert.True(vm.Output.CapturingScreen);
+        vm.StartStopCommand.Execute(null);
+        await Until(() => vm.IsFinishing && !vm.Output.CapturingScreen); // only the transcript is left
+        Backend.Session.SkipTranscript();
+        await Until(() => vm.IsIdle);
+        Assert.False(vm.Output.CapturingScreen);
+    });
+
+    [Fact]
+    public void HidingTheWindowNeedsBothTheSettingAndACapture()
+    {
+        var output = new OutputViewModel(Backend, new Shell(), new FfmpegViewModel(Backend, new Shell(), new EncoderCatalog(Backend.EncoderPresets), _ => { }));
+        output.Load(new RecordingSettings { OutputFolder = "/out" });
+        Assert.True(output.ExcludeWindow);
+        Assert.NotEqual(true, Backend.Excluded);
+        output.CapturingScreen = true;
+        Assert.True(Backend.Excluded);
+        output.ExcludeWindow = false; // also works during a recording
+        Assert.False(Backend.Excluded);
+        output.ExcludeWindow = true;
+        Assert.True(Backend.Excluded);
+        output.CapturingScreen = false;
+        Assert.False(Backend.Excluded);
+    }
+
+    private sealed class Shell : IShell
+    {
+        public nint WindowHandle => 1;
+        public Task<string?> PickFolderAsync(string title, string? start) => Task.FromResult<string?>(null);
+        public Task<string?> PickFileAsync(string title) => Task.FromResult<string?>(null);
+        public Task<RectI?> SelectRegionAsync() => Task.FromResult<RectI?>(null);
+        public void ShowPreview(LayoutPreviewViewModel preview) { }
+        public void Activate() { }
+        public void Close() { }
+    }
 }

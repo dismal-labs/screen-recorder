@@ -48,9 +48,24 @@ public sealed partial class OutputViewModel(IPlatformBackend backend, IShell she
 
     partial void OnExcludeWindowChanged(bool value) => ApplyExclusion();
 
-    public void ApplyExclusion()
+    /// <summary>
+    /// Whether this app is capturing an area its own window could be in. The window is only hidden then: the
+    /// exclusion affects every program, so otherwise screenshot tools couldn't see it either.
+    /// </summary>
+    public bool CapturingScreen
     {
-        if (Capabilities.ExcludeOwnWindow && shell.WindowHandle != 0) backend.SetExcludedFromCapture(shell.WindowHandle, ExcludeWindow);
+        get;
+        set
+        {
+            if (field == value) return;
+            field = value;
+            ApplyExclusion();
+        }
+    }
+
+    private void ApplyExclusion()
+    {
+        if (Capabilities.ExcludeOwnWindow && shell.WindowHandle != 0) backend.SetExcludedFromCapture(shell.WindowHandle, ExcludeWindow && CapturingScreen);
     }
 
     public override void Load(RecordingSettings s)
@@ -62,7 +77,6 @@ public sealed partial class OutputViewModel(IPlatformBackend backend, IShell she
         CameraCircleSize = (decimal)Math.Clamp(s.CameraOverlay.SizePercent, 5, 90);
         ExcludeWindow = s.ExcludeRecorderWindowFromCapture;
         ffmpeg.ConfiguredPath = s.FfmpegPath;
-        ApplyExclusion();
     }
 
     public override void Save(RecordingSettings s)

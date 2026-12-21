@@ -15,13 +15,15 @@ publish() { dotnet publish "src/$1" -c Release -f net10.0 -r "$rid" --self-conta
 if [[ $rid != osx-* ]]; then
   publish ScreenRecorder.App "$out"
   publish ScreenRecorder.Overlay "$out"
-  echo "Built $out/ScreenRecorder"
+  cp assets/ScreenRecorder.svg assets/ScreenRecorder.png assets/add-to-menu.sh "$out"
+  echo "Built $out/ScreenRecorder (run $out/add-to-menu.sh to add it to the applications menu)"
   exit
 fi
 
 app=$out/ScreenRecorder.app
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 publish ScreenRecorder.App "$app/Contents/MacOS"
+cp assets/ScreenRecorder.icns "$app/Contents/Resources/"
 publish ScreenRecorder.Overlay "$out"
 # From the git tag. Bundle versions are numbers only, so drop a pre-release suffix.
 version=$(dotnet msbuild src/ScreenRecorder.Core -t:MinVer -getProperty:MinVerVersion)
@@ -35,6 +37,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
   <key>CFBundleIdentifier</key><string>com.dismal-labs.screenrecorder</string>
   <key>CFBundleName</key><string>ScreenRecorder</string>
   <key>CFBundleExecutable</key><string>ScreenRecorder</string>
+  <key>CFBundleIconFile</key><string>ScreenRecorder</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$version</string>
   <key>CFBundleVersion</key><string>$version</string>

@@ -28,6 +28,7 @@ public sealed partial class MainViewModel : ObservableObject
     private bool _previewLent;
     private ScreenTarget? _recordedTarget;
     private bool _closing, _closed;
+    private bool _recordingScreen, _previewingScreen;
 
     public OverviewViewModel Overview { get; }
     public ScreenViewModel Screen { get; }
@@ -277,6 +278,8 @@ public sealed partial class MainViewModel : ObservableObject
             await ClosePreviewAsync();
             if (_closed) return;
             OpenPreview(_backend.CreatePreviewInputs(target, _settings, Ffmpeg.Path, Log));
+            _previewingScreen = ShowsOwnWindow(target);
+            UpdateExclusion();
         }
         catch (Exception ex)
         {
@@ -292,6 +295,7 @@ public sealed partial class MainViewModel : ObservableObject
     private void OpenPreview(IPreviewInputs inputs)
     {
         _preview = new LayoutPreviewViewModel(inputs, CameraNames, _settings.PreviewLayout, Log, _post) { Mirrored = _settings.PreviewMirrored };
+        _ = UpdateExclusionAfterAsync(_preview.Released);
         _shell.ShowPreview(_preview);
     }
 
@@ -316,7 +320,12 @@ public sealed partial class MainViewModel : ObservableObject
         if (!_previewLent) return;
         _previewLent = false;
         if (_closing || _preview is not { IsClosed: false } preview) return;
-        try { preview.Use(_backend.CreatePreviewInputs(_recordedTarget, _settings, Ffmpeg.Path, Log), CameraNames); }
+        try
+        {
+            preview.Use(_backend.CreatePreviewInputs(_recordedTarget, _settings, Ffmpeg.Path, Log), CameraNames);
+            _previewingScreen = ShowsOwnWindow(_recordedTarget);
+            UpdateExclusion();
+        }
         catch (Exception ex)
         {
             Log("The preview could not go on: " + ex.Message);
@@ -332,6 +341,28 @@ public sealed partial class MainViewModel : ObservableObject
         preview.Close();
         await preview.Released; // also covers a viewer the user closed a moment ago
         if (_preview == preview) _preview = null;
+    }
+
+    // ───────────────────────── hiding the own window ─────────────────────────
+
+    /// <summary>Capturing a single window never picks up this one.</summary>
+    private static bool ShowsOwnWindow(ScreenTarget? target) => target is { Kind: not CaptureSourceKind.Window };
+
+    // A lent preview captures nothing itself: then only the recording counts.
+    private void UpdateExclusion() =>
+        Output.CapturingScreen = _recordingScreen || (_previewingScreen && !_previewLent && _preview is { Released.IsCompleted: false });
+
+    private async Task UpdateExclusionAfterAsync(Task released)
+    {
+        try { await released; }
+        catch (Exception ex) { Log("Preview ended with an error: " + ex.Message); }
+        UpdateExclusion();
+    }
+
+    private void SetRecordingScreen(bool value)
+    {
+        _recordingScreen = value;
+        UpdateExclusion();
     }
 
     // ───────────────────────── recording ─────────────────────────
@@ -402,6 +433,7 @@ public sealed partial class MainViewModel : ObservableObject
             await LendPreviewDevicesAsync().WaitAsync(cts.Token);
             _session = _backend.CreateSession(_settings, target, Ffmpeg.Path, Log);
             Log($"Starting session in {_session.Folder}");
+            SetRecordingScreen(ShowsOwnWindow(target));
             await _session.StartAsync(cts.Token);
             cts.Token.ThrowIfCancellationRequested();
             State = RecorderState.Recording;
@@ -413,6 +445,7 @@ public sealed partial class MainViewModel : ObservableObject
         {
             _session?.Dispose();
             _session = null;
+            SetRecordingScreen(false);
             State = RecorderState.Idle;
             ReturnPreviewDevices();
             if (cts.IsCancellationRequested)
@@ -448,6 +481,7 @@ public sealed partial class MainViewModel : ObservableObject
             CanSkipTranscript = false;
             UpdateLive();
             session.Dispose(); // rendering the cursor video can take a while
+            SetRecordingScreen(false);
             ReturnPreviewDevices();
             Log($"Saved {manifest.Tracks.Count} tracks, {manifest.DurationSeconds:0.00} s, start TC {manifest.Timecode.MasterStart} → {session.Folder}");
             foreach (var t in manifest.Tracks)
@@ -475,6 +509,7 @@ public sealed partial class MainViewModel : ObservableObject
             CanSkipTranscript = false;
             session.Dispose();
             _session = null;
+            SetRecordingScreen(false);
             State = RecorderState.Idle;
             ReturnPreviewDevices();
             await ShowAsync(new DialogViewModel("Error while stopping", ex.Message));
@@ -539,6 +574,7 @@ public sealed partial class MainViewModel : ObservableObject
             if (_failedTracks.Add(t.Id)) IsLogOpen = true;
         if (IsFinishing)
         {
+            if (_session.IsFinishingTranscript) SetRecordingScreen(false); // the sources are closed by then
             UpdateFinishing(s);
             return;
         }
