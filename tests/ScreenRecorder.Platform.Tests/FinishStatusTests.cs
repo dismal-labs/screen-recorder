@@ -15,6 +15,8 @@ public class FinishStatusTests
         Assert.Equal(new FinishStatus(FinishStage.Encoding, 0.5, 50), FinishStatus.Encoding(9900, 9950, 10000));
         Assert.Equal(FinishStatus.Saving, FinishStatus.Encoding(9900, 10000, 10000));
         Assert.Equal(FinishStatus.Saving, FinishStatus.Encoding(10000, 10000, 10000));
+        Assert.Equal(new FinishStatus(FinishStage.Transcribing, 0.75, SecondsLeft: 15), FinishStatus.Transcribing(60, 15));
+        Assert.Equal(FinishStatus.Saving, FinishStatus.Transcribing(60, 0));
     }
 
     [Fact]
@@ -25,7 +27,7 @@ public class FinishStatusTests
         try
         {
             // Takes a frame at a time, at about half the speed they are recorded at.
-            var ffmpeg = FakeFfmpeg(dir, "n=0\nwhile [ $(head -c 1024 | wc -c) -gt 0 ]; do sleep 0.06; n=$((n+1)); echo \"frame=$n\"; done\n");
+            var ffmpeg = FakeFfmpeg(dir, "n=0\nwhile [ $(head -c 384 | wc -c) -gt 0 ]; do sleep 0.06; n=$((n+1)); echo \"frame=$n\"; done\n");
             var backend = PreviewInputsTests.Backend.Create((method, args) => method.Name switch
             {
                 "get_Capabilities" => new PlatformCapabilities(),

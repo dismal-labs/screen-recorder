@@ -29,6 +29,7 @@ public sealed partial class MainViewModel : ObservableObject
     public ScreenViewModel Screen { get; }
     public CamerasViewModel Cameras { get; }
     public AudioViewModel Audio { get; }
+    public TranscriptViewModel Transcript { get; }
     public MouseViewModel Mouse { get; }
     public TimecodeViewModel Timecode { get; }
     public OutputViewModel Output { get; }
@@ -48,6 +49,16 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty] public partial string StatusText { get; set; } = "Ready";
     [ObservableProperty] public partial string Clock { get; set; } = "00:00:00";
     [ObservableProperty] public partial string TimecodeText { get; set; } = "";
+    /// <summary>The newest words of the transcript.</summary>
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(HasCaption))] public partial string? Caption { get; set; }
+    public bool HasCaption => !string.IsNullOrEmpty(Caption);
+
+    /// <summary>Only the transcript is still being finished, which can take a while and may be cut short.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(RecordButtonText))]
+    [NotifyCanExecuteChangedFor(nameof(StartStopCommand))]
+    public partial bool CanSkipTranscript { get; set; }
+
     [ObservableProperty] public partial string LiveHeading { get; set; } = "";
     [ObservableProperty] public partial IReadOnlyList<TrackStatus> Tracks { get; set; } = [];
     /// <summary>One bar per file while <see cref="IsFinishing"/>.</summary>
@@ -59,6 +70,7 @@ public sealed partial class MainViewModel : ObservableObject
     public string LogButtonText => IsLogOpen ? "Hide log" : "Show log";
     private readonly HashSet<string> _failedTracks = [];
     private FinishItemViewModel? _cursorItem;
+    private bool _skipOffered;
     [ObservableProperty] public partial bool HasHotkey { get; set; }
     [ObservableProperty] public partial string? LastFolder { get; set; }
 
@@ -79,7 +91,7 @@ public sealed partial class MainViewModel : ObservableObject
     {
         RecorderState.Starting => "Cancel",
         RecorderState.Recording => "Stop recording",
-        RecorderState.Finishing => "Finishing…",
+        RecorderState.Finishing => CanSkipTranscript ? "Skip the rest of the transcript" : "Finishing…",
         _ => "Start recording",
     };
 
@@ -93,16 +105,18 @@ public sealed partial class MainViewModel : ObservableObject
         Screen = new ScreenViewModel(backend, shell, Catalog, Log);
         Cameras = new CamerasViewModel(backend, Catalog, Log);
         Audio = new AudioViewModel(backend, Log);
+        Transcript = new TranscriptViewModel(shell, Log);
         Mouse = new MouseViewModel(Catalog);
         Timecode = new TimecodeViewModel();
         Output = new OutputViewModel(backend, shell, Ffmpeg);
-        IReadOnlyList<PageViewModel> setup = [Screen, Cameras, Audio, Mouse, Timecode, Output];
+        IReadOnlyList<PageViewModel> setup = [Screen, Cameras, Audio, Transcript, Mouse, Timecode, Output];
         Overview = new OverviewViewModel(setup, p => Page = p);
         Pages = [Overview, .. setup, Activity];
         Page = Overview;
         _post = post;
         foreach (var p in setup) p.PropertyChanged += (_, _) => QueueOverview();
         Ffmpeg.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(FfmpegViewModel.IsInstalled)) QueueOverview(); };
+        Audio.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(PageViewModel.Summary)) Transcript.SetDevices(Audio.HasMicrophone, Audio.HasSystemAudio); };
     }
 
     private void Log(string message) => Activity.Log(message);
@@ -277,10 +291,10 @@ public sealed partial class MainViewModel : ObservableObject
     /// <summary>The global hotkey: same as the button, and like it ignored while a dialog is open.</summary>
     public void OnHotkey()
     {
-        if (Dialog is null && State != RecorderState.Starting && StartStopCommand.CanExecute(null)) StartStopCommand.Execute(null);
+        if (Dialog is null && State is RecorderState.Idle or RecorderState.Recording && StartStopCommand.CanExecute(null)) StartStopCommand.Execute(null);
     }
 
-    private bool CanStartStop => State != RecorderState.Finishing && !IsOpeningPreview;
+    private bool CanStartStop => (State != RecorderState.Finishing || CanSkipTranscript) && !IsOpeningPreview;
 
     // Concurrent, since pressing it while a start is still waiting (say, for a system picker) cancels that start.
     [RelayCommand(CanExecute = nameof(CanStartStop), AllowConcurrentExecutions = true)]
@@ -290,6 +304,10 @@ public sealed partial class MainViewModel : ObservableObject
         {
             case RecorderState.Idle: return StartAsync();
             case RecorderState.Recording: return StopAsync();
+            case RecorderState.Finishing:
+                CanSkipTranscript = false;
+                _session?.SkipTranscript();
+                return Task.CompletedTask;
             default:
                 _startCts?.Cancel();
                 LiveHeading = "Cancelling…";
@@ -305,6 +323,7 @@ public sealed partial class MainViewModel : ObservableObject
         Tracks = [];
         IsLogOpen = false;
         _failedTracks.Clear();
+        Caption = null;
         LiveHeading = "Getting ready…";
         using var cts = _startCts = new CancellationTokenSource();
         try
@@ -366,6 +385,7 @@ public sealed partial class MainViewModel : ObservableObject
         if (_session is not { } session || State != RecorderState.Recording) return;
         FinishItems.Clear();
         _cursorItem = null;
+        _skipOffered = false;
         LiveHeading = "Finishing…";
         State = RecorderState.Finishing;
         try
@@ -374,10 +394,11 @@ public sealed partial class MainViewModel : ObservableObject
             UpdateLive();
             if (WillRenderCursor) FinishItems.Add(_cursorItem = new FinishItemViewModel("cursor", "Cursor video") { Text = "Waiting for the recording" });
             var manifest = await stopping;
+            CanSkipTranscript = false;
             UpdateLive();
             Log($"Saved {manifest.Tracks.Count} tracks, {manifest.DurationSeconds:0.00} s, start TC {manifest.Timecode.MasterStart} → {session.Folder}");
             foreach (var t in manifest.Tracks)
-                Log($"   {t.Kind,-5} {t.File}  {(t.Frames is { } f ? $"{f} frames" : t.SampleFrames is { } sf ? $"{sf} samples" : t.Rows is { } r ? $"{r} rows" : "")}  TC {t.StartTimecode}{(t.Error is null ? "" : "  ERROR: " + t.Error)}");
+                Log($"   {t.Kind,-5} {t.File}  {(t.Frames is { } f ? $"{f} frames" : t.SampleFrames is { } sf ? $"{sf} samples" : t.Rows is { } r ? $"{r} {(t.Kind == "transcript" ? "captions" : "rows")}" : "")}  TC {t.StartTimecode}{(t.Error is null ? "" : "  ERROR: " + t.Error)}");
             foreach (var w in manifest.Warnings) Log("   ⚠ " + w);
             var problems = manifest.Warnings.Count + manifest.Tracks.Count(t => t.Error is not null);
             LastFolder = session.Folder;
@@ -398,6 +419,7 @@ public sealed partial class MainViewModel : ObservableObject
         {
             Log("Stop failed: " + ex);
             StatusText = "The recording may be incomplete (see Activity)";
+            CanSkipTranscript = false;
             session.Dispose();
             _session = null;
             State = RecorderState.Idle;
@@ -476,6 +498,7 @@ public sealed partial class MainViewModel : ObservableObject
         if (s.Phase != RecordingPhase.Recording) return;
         Clock = s.Elapsed.TotalHours >= 100 ? s.Elapsed.ToString(@"d\.hh\:mm\:ss") : $"{(int)s.Elapsed.TotalHours:00}:{s.Elapsed:mm\\:ss}";
         TimecodeText = s.Timecode ?? "";
+        Caption = s.Caption;
     }
 
     private bool WillRenderCursor => _settings.Mouse is { Enabled: true, RenderOverlay: true } && _settings.Screen is { Enabled: true, CaptureCursor: false };
@@ -486,11 +509,17 @@ public sealed partial class MainViewModel : ObservableObject
         var at = 0;
         foreach (var t in s.Tracks.Where(t => t.Finish is not null))
         {
-            if (at == FinishItems.Count || FinishItems[at].Id != t.Id) FinishItems.Insert(at, new FinishItemViewModel(t.Id, t.Name));
+            if (at == FinishItems.Count || FinishItems[at].Id != t.Id) FinishItems.Insert(at, new FinishItemViewModel(t.Id, t.Kind == TrackKind.Transcript ? $"Transcript: {t.Name}" : t.Name));
             FinishItems[at++].Update(t);
         }
-        var done = FinishItems.Take(at).Count(i => i.IsDone);
-        if (!IsRenderingOverlay) LiveHeading = $"Finishing… {done} of {at} files done";
+        if (IsRenderingOverlay) return;
+        if (_session!.IsFinishingTranscript)
+        {
+            LiveHeading = "Finishing the transcript…";
+            if (!_skipOffered) CanSkipTranscript = _skipOffered = true; // once: not again after skipping
+            return;
+        }
+        LiveHeading = $"Finishing… {FinishItems.Take(at).Count(i => i.IsDone)} of {at} files done";
     }
 
     [RelayCommand]
@@ -520,6 +549,7 @@ public sealed partial class MainViewModel : ObservableObject
         {
             _closed = true;
             Ffmpeg.CancelDownload();
+            Transcript.CancelDownload();
             CollectSettings();
             SaveSettings();
             _preview?.Close();

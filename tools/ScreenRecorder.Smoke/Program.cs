@@ -6,6 +6,7 @@ using ScreenRecorder.Core.Mouse;
 using ScreenRecorder.Core.Overlay;
 using ScreenRecorder.Core.Session;
 using ScreenRecorder.Core.Timing;
+using ScreenRecorder.Core.Transcription;
 using ScreenRecorder.Core.Video;
 using ScreenRecorder.Recording;
 
@@ -15,7 +16,7 @@ const string Usage = """
     sr-smoke preview [the options of record]   (layouts as PNG files in --out)
     sr-smoke record [--seconds 3] [--fps 30] [--screen monitor|window:<title part>|region:x,y,w,h|none]
                     [--encoder <preset id>] [--cursor] [--system-audio] [--mic] [--camera] [--no-mouse]
-                    [--raw-moves] [--overlay] [--out <folder>]
+                    [--raw-moves] [--overlay] [--transcribe <model id or file>] [--out <folder>]
     """;
 
 void Log(string m) => Console.WriteLine($"{DateTime.Now:HH:mm:ss.fff}  {m}");
@@ -103,6 +104,11 @@ for (int i = 1; i < args.Length; i++)
         case "--no-mouse": s.Mouse.Enabled = false; break;
         case "--raw-moves": s.Mouse.RecordRawMoves = true; break;
         case "--overlay": overlay = true; break;
+        case "--transcribe":
+            var model = Next();
+            s.Transcription = new() { Enabled = true, Sources = TranscriptionSources.All, Model = model, CustomModelPath = model };
+            if (File.Exists(model)) s.Transcription.Model = WhisperModel.CustomId;
+            break;
         case "--out": s.OutputFolder = Path.GetFullPath(Next()); break;
         case "--system-audio": AddAudio(true); break;
         case "--mic": AddAudio(false); break;
@@ -186,7 +192,7 @@ foreach (var t in manifest.Tracks)
     if (t.Error is not null) failures.Add($"{t.Id}: {t.Error}");
     if (t.Kind != "mouse" && Math.Abs(t.DurationSeconds - manifest.DurationSeconds) > 0.05)
         failures.Add($"{t.Id}: {t.DurationSeconds:0.000} s long, the session {manifest.DurationSeconds:0.000} s");
-    if (t.Kind != "mouse" && count == 0) failures.Add($"{t.Id}: empty");
+    if (t.Kind is not ("mouse" or "transcript") && count == 0) failures.Add($"{t.Id}: empty");
 }
 foreach (var w in manifest.Warnings) Log("warning: " + w);
 if (s.Audio.Devices.Count != manifest.Tracks.Count(t => t.Kind == "audio")) failures.Add("an audio track is missing");

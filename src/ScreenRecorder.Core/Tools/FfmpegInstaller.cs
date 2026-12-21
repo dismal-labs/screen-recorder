@@ -1,7 +1,6 @@
 using System.Diagnostics;
 using System.IO.Compression;
 using System.Runtime.InteropServices;
-using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using ScreenRecorder.Core.Video;
 
@@ -167,44 +166,8 @@ public static partial class FfmpegInstaller
                 status?.Report($"Expected SHA-256 {expected[..16]}…");
 
                 status?.Report($"Downloading {zipUrl}");
-                using (var stall = CancellationTokenSource.CreateLinkedTokenSource(ct))
-                {
-                    stall.CancelAfter(TimeSpan.FromSeconds(60));   // until response headers arrive
-                    using var resp = await http.GetAsync(zipUrl, HttpCompletionOption.ResponseHeadersRead, stall.Token).ConfigureAwait(false);
-                    if (!resp.IsSuccessStatusCode)
-                        throw new HttpRequestException($"download returned HTTP {(int)resp.StatusCode} {resp.ReasonPhrase}");
-                    long? total = resp.Content.Headers.ContentLength;
-                    status?.Report(total is > 0 ? $"Size {total.Value / 1048576.0:F1} MB" : "Size unknown");
-                    await using var body = await resp.Content.ReadAsStreamAsync(stall.Token).ConfigureAwait(false);
-                    await using var file = File.Create(tmpZip);
-                    using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-                    var buffer = new byte[1 << 16];
-                    long done = 0, lastReport = 0;
-                    progress?.Report((0, total, src.Name));
-                    while (true)
-                    {
-                        stall.CancelAfter(StallTimeout);
-                        int n;
-                        try { n = await body.ReadAsync(buffer, stall.Token).ConfigureAwait(false); }
-                        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
-                        {
-                            throw new TimeoutException($"download stalled (no data for {StallTimeout.TotalSeconds:F0} s at {done / 1048576} MB)");
-                        }
-                        if (n == 0) break;
-                        await file.WriteAsync(buffer.AsMemory(0, n), ct).ConfigureAwait(false);
-                        sha.AppendData(buffer, 0, n);
-                        done += n;
-                        if (done - lastReport > 256 * 1024) { progress?.Report((done, total, src.Name)); lastReport = done; }
-                    }
-                    progress?.Report((done, total, src.Name));
-                    if (total is > 0 && done != total)
-                        throw new IOException($"download ended early ({done} of {total} bytes)");
-                    status?.Report("Verifying checksum…");
-                    var actual = Convert.ToHexStringLower(sha.GetHashAndReset());
-                    if (actual != expected)
-                        throw new InvalidDataException($"checksum mismatch (expected {expected[..12]}…, got {actual[..12]}…)");
-                    status?.Report("Checksum OK");
-                }
+                await VerifiedDownload.ToFileAsync(http, zipUrl, tmpZip, expected,
+                    progress is null ? null : new Relay(p => progress.Report((p.Done, p.Total, src.Name))), status, StallTimeout, ct).ConfigureAwait(false);
                 status?.Report($"Extracting ffmpeg and ffprobe to {installDir}");
                 var exe = await Task.Run(() => ExtractTools(tmpZip, installDir), ct).ConfigureAwait(false);
                 status?.Report("Installed " + exe);
@@ -226,6 +189,12 @@ public static partial class FfmpegInstaller
         throw new InvalidOperationException(errors.Count == 0
             ? "There is no ffmpeg download for this system; " + ManualInstallHint + "."
             : "Could not download ffmpeg:\n" + string.Join("\n", errors));
+    }
+
+    /// <summary>Passes reports on directly; <see cref="Progress{T}"/> would queue and reorder them.</summary>
+    private sealed class Relay(Action<(long Done, long? Total)> report) : IProgress<(long Done, long? Total)>
+    {
+        public void Report((long Done, long? Total) value) => report(value);
     }
 
     private static async Task<string> GetTextAsync(HttpClient http, string url, CancellationToken ct)

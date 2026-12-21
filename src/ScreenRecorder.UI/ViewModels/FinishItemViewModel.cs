@@ -28,6 +28,7 @@ public sealed partial class FinishItemViewModel(string id, string name) : Observ
         Text = f.Stage switch
         {
             FinishStage.Encoding => $"Encoding, {f.FramesLeft:N0} {(f.FramesLeft == 1 ? "frame" : "frames")} left",
+            FinishStage.Transcribing => $"Transcribing, {TimeSpan.FromSeconds(Math.Ceiling(f.SecondsLeft)):h\\:mm\\:ss} of speech left",
             FinishStage.Saving => "Saving",
             _ => t.Error is null ? "Saved" : "Finished with a problem",
         };
