@@ -87,38 +87,40 @@ internal sealed class FakeSession : IRecordingSession
         if (StartError is not null) throw StartError;
     }
 
+    /// <summary>When set, StopAsync waits for it, like for an encoder that is behind.</summary>
+    public TaskCompletionSource? StopGate { get; set; }
+    /// <summary>What each track reports once stopping.</summary>
+    public Dictionary<string, FinishStatus> Finish { get; } = [];
+    public Dictionary<string, string> Errors { get; } = [];
     /// <summary>When set, stopping waits for the transcript until it's skipped.</summary>
     public TaskCompletionSource? TranscriptGate { get; set; }
     public bool IsFinishingTranscript { get; private set; }
     public void SkipTranscript() => TranscriptGate!.SetResult();
 
-    public async Task<SessionManifest> StopAsync(IProgress<string>? progress = null)
+    public async Task<SessionManifest> StopAsync()
     {
+        Stops++;
+        if (StopGate is not null) await StopGate.Task;
         if (TranscriptGate is not null)
         {
             IsFinishingTranscript = true;
             HoldsDevices = false;
-            progress?.Report("Finishing the transcript…");
             await TranscriptGate.Task;
+            IsFinishingTranscript = false;
         }
-        return await StopCoreAsync();
+        return await (StopError is not null ? Task.FromException<SessionManifest>(StopError)
+            : Task.FromResult(new SessionManifest { DurationSeconds = 754, Tracks = [new() { Id = "screen", Kind = "video", Role = "screen", File = "screen.mov" }] }));
     }
 
-    private Task<SessionManifest> StopCoreAsync()
+    public RecordingStatus Status() => new(Phase, 1.2, new TimeSpan(0, 12, 34), "14:17:46:21", new TrackStatus[]
     {
-        Stops++;
-        return StopError is not null ? Task.FromException<SessionManifest>(StopError)
-            : Task.FromResult(new SessionManifest { DurationSeconds = 754, Tracks = [new() { Id = "screen", Kind = "video", Role = "screen", File = "screen.mov" }] });
-    }
-
-    public RecordingStatus Status() => new(Phase, 1.2, new TimeSpan(0, 12, 34), "14:17:46:21",
-    [
         new("screen", TrackKind.Video, "DISPLAY1 3840x2160", 45261, 0, null),
         new("camera-1", TrackKind.Video, "Logitech BRIO", 22630, 4, null),
         new("audio-1", TrackKind.Audio, "Speakers (Realtek Audio)", 36208800, 0, null),
         new("audio-2", TrackKind.Audio, "Microphone (Shure MV7)", 36208800, 0, null),
         new("mouse", TrackKind.Mouse, "mouse.csv", 91204, 0, null),
-    ]) { Caption = Caption };
+    }.Concat(TranscriptGate is null ? [] : [new("transcript-audio-2", TrackKind.Transcript, "Microphone (Shure MV7)", 212, 0, null)])
+        .Select(t => t with { Error = Errors.GetValueOrDefault(t.Id), Finish = Stops > 0 ? Finish.GetValueOrDefault(t.Id, FinishStatus.Done) : null }).ToList()) { Caption = Caption };
     public string? Caption { get; set; }
 
     public int Cameras { get; set; }

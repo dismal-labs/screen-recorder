@@ -43,6 +43,8 @@ public sealed class LiveTranscriber : IDisposable
     private long _queuedSamples;
     private volatile string? _error, _latest, _description;
     private bool _finished;
+    private double _backlogAtStop;
+    private volatile bool _saved;
 
     public IReadOnlyList<Track> Tracks => _tracks;
     /// <summary>Why the transcript is missing or incomplete.</summary>
@@ -52,6 +54,9 @@ public sealed class LiveTranscriber : IDisposable
     public string? Description => _description;
     /// <summary>Seconds of speech still to be transcribed.</summary>
     public double Backlog => (double)Interlocked.Read(ref _queuedSamples) / SpeechResampler.OutputRate;
+
+    /// <summary>What is left after the recording stopped. All tracks share it, like the queue.</summary>
+    public FinishStatus FinishStatus => _saved ? FinishStatus.Done : FinishStatus.Transcribing(Volatile.Read(ref _backlogAtStop), Backlog);
 
     public LiveTranscriber(string folder, Timecode start, FrameRate rate, Func<ISpeechRecognizer> open, Action<string> log) =>
         (_folder, _start, _rate, _open, _log) = (folder, start, rate, open, log);
@@ -129,18 +134,18 @@ public sealed class LiveTranscriber : IDisposable
     }
 
     /// <summary>Waits until all speech is transcribed. The audio tracks must be finished.</summary>
-    public async Task FinishAsync(IProgress<string>? progress = null)
+    public async Task FinishAsync()
     {
         if (_finished) return;
         _finished = true;
         foreach (var t in _tracks) t.Sink.Complete();
         _queue.Writer.TryComplete();
-        while (await Task.WhenAny(_worker, Task.Delay(500)).ConfigureAwait(false) != _worker)
-            if (Backlog > 0) progress?.Report($"Finishing the transcript… {TimeSpan.FromSeconds(Math.Ceiling(Backlog)):h\\:mm\\:ss} of speech left");
+        Volatile.Write(ref _backlogAtStop, Backlog);
         await _worker.ConfigureAwait(false);
         CloseFiles();
         try { await File.WriteAllTextAsync(Path.Combine(_folder, TextFileName), Script()).ConfigureAwait(false); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Fail("Writing the transcript failed: " + ex.Message); }
+        _saved = true;
     }
 
     /// <summary>The whole script in order: a line per stretch of speech, with its timecode (and speaker, if there are several tracks).</summary>

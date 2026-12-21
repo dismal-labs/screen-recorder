@@ -21,7 +21,8 @@ public sealed class VideoTrackRecorder : IDisposable
     private readonly Action<string> _log;
     private IVideoFrameSink? _sink;
     private Thread? _thread;
-    private volatile bool _abort;
+    private volatile bool _abort, _finished;
+    private long _encodedAtStop = -1;
     private string? _error;
     private bool _fallingBehind;
 
@@ -36,6 +37,17 @@ public sealed class VideoTrackRecorder : IDisposable
     public long RepeatedFrames { get; private set; }
     /// <summary>Frames that repeat an earlier picture because the pacer or the encoder didn't keep up.</summary>
     public long LateFrames { get; private set; }
+    /// <summary>How far the file is, once the session's stop time is set.</summary>
+    public FinishStatus? FinishStatus
+    {
+        get
+        {
+            if (_clock.DurationTicks is not { } d) return null;
+            if (_finished) return FinishStatus.Done;
+            long encoded = _sink?.FramesEncoded ?? 0, atStop = Interlocked.Read(ref _encodedAtStop);
+            return FinishStatus.Encoding(atStop < 0 ? encoded : atStop, encoded, Rate.FrameCountForDuration(d, _clock.Frequency));
+        }
+    }
     /// <summary>The part of <see cref="LateFrames"/> where the encoder had no room for a new picture.</summary>
     public long EncoderRepeats { get; private set; }
     /// <summary>Longest time a camera delivered nothing new. Screens are allowed to be still, so it stays 0 for them.</summary>
@@ -156,6 +168,13 @@ public sealed class VideoTrackRecorder : IDisposable
 
     /// <summary>Waits for the pacer to reach the stop point, then lets the encoder finalise the file.</summary>
     public void Finish(TimeSpan encoderTimeout)
+    {
+        Interlocked.Exchange(ref _encodedAtStop, _sink?.FramesEncoded ?? 0);
+        try { Complete(encoderTimeout); }
+        finally { _finished = true; }
+    }
+
+    private void Complete(TimeSpan encoderTimeout)
     {
         _thread?.Join();
         if (_sink is null) return;

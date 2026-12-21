@@ -16,6 +16,7 @@ public sealed class AudioTrackRecorder : IDisposable
     private BwfWavWriter? _writer;
     private string? _writeError;
     private bool _disposed;
+    private volatile bool _finished;
     private volatile PeakTap? _meter;
 
     public string Id { get; }
@@ -27,6 +28,7 @@ public sealed class AudioTrackRecorder : IDisposable
     public string? FilePath { get; private set; }
     public long DiscontinuityPackets => _capture.DiscontinuityPackets;
     public long TimestampErrors => _capture.TimestampErrors;
+    public FinishStatus? FinishStatus => _clock.StopTicks is null ? null : _finished ? FinishStatus.Done : FinishStatus.Saving;
     /// <summary>Gets the level of everything captured, for a preview that's open during the recording.</summary>
     public PeakTap? Meter { set => _meter = value; }
     public AudioAlignerStats? Stats => _aligner?.Stats;
@@ -82,6 +84,7 @@ public sealed class AudioTrackRecorder : IDisposable
         }
         catch (Exception ex) { _writeError ??= $"Finishing the audio of '{DeviceName}' failed: {ex.Message}"; }
         _writer = null;
+        _finished = true;
     }
 
     public void Dispose()

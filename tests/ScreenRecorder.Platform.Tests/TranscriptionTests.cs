@@ -89,10 +89,12 @@ public class TranscriptionTests : IDisposable
         await Task.Delay(200);
         Assert.False(finish.IsCompleted);
         Assert.True(t.Backlog > 3);
+        Assert.Equal(FinishStage.Transcribing, t.FinishStatus.Stage);
         t.Cancel();
         await finish.WaitAsync(TimeSpan.FromSeconds(5));
         Assert.Contains("First.", Read("transcript_audio-1.srt"));
         Assert.Contains("incomplete", t.Error);
+        Assert.Equal(FinishStatus.Done, t.FinishStatus);
     }
 
     [Fact]

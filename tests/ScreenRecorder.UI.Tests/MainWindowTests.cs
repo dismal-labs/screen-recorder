@@ -8,6 +8,7 @@ using ScreenRecorder.Core.Session;
 using ScreenRecorder.Core.Timing;
 using ScreenRecorder.Core.Transcription;
 using ScreenRecorder.Core.Video;
+using ScreenRecorder.Recording;
 using ScreenRecorder.UI.Views;
 
 namespace ScreenRecorder.UI.Tests;
@@ -101,11 +102,62 @@ public class MainWindowTests : UiTest
         var vm = w.ViewModel;
         vm.StartStopCommand.Execute(null);
         await Until(() => vm.IsRecording);
+        Assert.DoesNotContain(w.GetVisualDescendants().OfType<LogView>(), l => l.IsEffectivelyVisible);
+        vm.ToggleLogCommand.Execute(null);
+        await Until(() => w.GetVisualDescendants().OfType<LogView>().Any(l => l.IsEffectivelyVisible));
         for (var i = 0; i < 60; i++) vm.Activity.Log($"ffmpeg {i} " + string.Join(" ", Enumerable.Repeat("-option value", 40)));
         var scroll = w.GetVisualDescendants().OfType<LogView>().Single(l => l.IsEffectivelyVisible).GetVisualDescendants().OfType<ScrollViewer>().First();
         await Until(() => scroll.Offset.Y > 0 && scroll.Offset.Y >= scroll.Extent.Height - scroll.Viewport.Height - 1);
         Assert.Equal(0, scroll.Offset.X);
         vm.StartStopCommand.Execute(null);
+        await Until(() => vm.IsIdle);
+    });
+
+    [Fact]
+    public Task FinishingShowsABarPerFile() => Run(async w =>
+    {
+        var (vm, session) = (w.ViewModel, Backend.Session);
+        session.StopGate = new TaskCompletionSource();
+        session.Finish["screen"] = FinishStatus.Encoding(1000, 1050, 1200);
+        session.Finish["camera-1"] = FinishStatus.Saving;
+        vm.StartStopCommand.Execute(null);
+        await Until(() => vm.IsRecording);
+        vm.StartStopCommand.Execute(null);
+        Assert.Equal(["screen", "camera-1", "audio-1", "audio-2", "mouse", "cursor"], vm.FinishItems.Select(i => i.Id));
+        var (screen, camera) = (vm.FinishItems[0], vm.FinishItems[1]);
+        Assert.Equal((25, "Encoding, 150 frames left", false), (screen.Percent, screen.Text, screen.IsIndeterminate));
+        Assert.Equal(("Saving", true), (camera.Text, camera.IsIndeterminate));
+        Assert.Equal("Saved", vm.FinishItems[2].Text);
+        Assert.Equal("Finishing… 3 of 5 files done", vm.LiveHeading);
+        await Until(() => w.GetVisualDescendants().OfType<ProgressBar>().Count(b => b.IsEffectivelyVisible) == 6);
+        Assert.False(vm.IsLogOpen);
+
+        session.Finish["screen"] = FinishStatus.Encoding(1000, 1150, 1200);
+        await Until(() => screen.Percent == 75); // through the window's timer
+        Assert.Same(screen, vm.FinishItems[0]);
+
+        session.Finish.Clear();
+        session.StopGate.SetResult();
+        await Until(() => vm.IsIdle);
+        Assert.Equal(("Saved", 100), (screen.Text, screen.Percent));
+    });
+
+    [Fact]
+    public Task TheLogOpensOnceWhenATrackFails() => Run(async w =>
+    {
+        var (vm, session) = (w.ViewModel, Backend.Session);
+        session.StopGate = new TaskCompletionSource();
+        vm.StartStopCommand.Execute(null);
+        await Until(() => vm.IsRecording);
+        Assert.False(vm.IsLogOpen);
+        vm.StartStopCommand.Execute(null);
+        session.Errors["screen"] = "Encoder failed.";
+        await Until(() => vm.IsLogOpen);
+        Assert.Equal(("Finished with a problem", "Encoder failed."), (vm.FinishItems[0].Text, vm.FinishItems[0].Error));
+        vm.ToggleLogCommand.Execute(null);
+        vm.UpdateLive();
+        Assert.False(vm.IsLogOpen);
+        session.StopGate.SetResult();
         await Until(() => vm.IsIdle);
     });
 
@@ -151,6 +203,7 @@ public class MainWindowTests : UiTest
     {
         var vm = w.ViewModel;
         Backend.Session.Caption = "Hello and welcome.";
+        Backend.Session.Finish["transcript-audio-2"] = FinishStatus.Transcribing(120, 90);
         Backend.Session.TranscriptGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         vm.StartStopCommand.Execute(null);
         await Until(() => vm.IsRecording);
@@ -158,6 +211,9 @@ public class MainWindowTests : UiTest
         vm.StartStopCommand.Execute(null);
         await Until(() => vm.CanSkipTranscript);
         Assert.Equal("Skip the rest of the transcript", vm.RecordButtonText);
+        var item = vm.FinishItems.Single(i => i.Id == "transcript-audio-2");
+        Assert.Equal(("Transcribing, 0:01:30 of speech left", 25), (item.Text, item.Percent));
+        Assert.Equal("Finishing the transcript…", vm.LiveHeading);
         Backend.Hotkey!(); // too easily pressed by mistake here
         await Until(() => true);
         Assert.True(vm.CanSkipTranscript);
@@ -173,7 +229,7 @@ public class MainWindowTests : UiTest
     {
         var vm = w.ViewModel;
         Backend.Session.StartGate = new TaskCompletionSource();
-        Backend.Session.Phase = Recording.RecordingPhase.Arming;
+        Backend.Session.Phase = RecordingPhase.Arming;
         vm.StartStopCommand.Execute(null);
         await Until(() => Backend.Started is not null);
         Assert.Equal("Cancel", vm.RecordButtonText);
