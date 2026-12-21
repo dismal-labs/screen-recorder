@@ -59,6 +59,8 @@ public interface IPlatformBackend : IDisposable
     /// <summary>Opens (but doesn't start) a screen source. May block on a system picker dialog.</summary>
     IScreenSource OpenScreen(ScreenCaptureRequest request, CancellationToken ct);
     ICameraSource OpenCamera(CameraRequest request);
+    /// <summary>A camera whose uncompressed pictures are stored as they are. Null where that isn't supported.</summary>
+    IRawCamera? OpenRawCamera(CameraRequest request) => null;
     IAudioCapture OpenAudio(AudioRequest request);
     /// <summary>A mouse source reporting positions in the same coordinates as <see cref="IScreenSource.CurrentArea"/>.</summary>
     IMouseSource CreateMouseSource(IScreenSource screen);
@@ -73,6 +75,8 @@ public interface IPlatformBackend : IDisposable
 /// <summary>What this OS/desktop can do, so the UI can hide or explain options.</summary>
 public sealed record PlatformCapabilities
 {
+    /// <summary>Large camera formats are stored raw and encoded after the recording (<see cref="IPlatformBackend.OpenRawCamera"/>).</summary>
+    public bool RawCameras { get; init; }
     /// <summary>Monitors/windows are chosen in a system dialog when recording starts (Wayland), not in the app's lists.</summary>
     public bool SystemPicker { get; init; }
     public bool RegionCapture { get; init; } = true;

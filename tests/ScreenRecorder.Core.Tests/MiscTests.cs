@@ -152,6 +152,8 @@ public class FfmpegArgsTests
         {
             var a = FfmpegArgs.ForRawEncode(new RawVideoEncodeJob(width, height, FrameRate.Parse(fps), p, default, DateTime.UtcNow, "t", "o.mov"));
             Assert.Equal(preset, a[a.IndexOf("-preset") + 1]);
+            a = FfmpegArgs.ForRawEncode(new RawVideoEncodeJob(width, height, FrameRate.Parse(fps), p, default, DateTime.UtcNow, "t", "o.mov", Live: false));
+            Assert.Equal("p5", a[a.IndexOf("-preset") + 1]);
         }
     }
 

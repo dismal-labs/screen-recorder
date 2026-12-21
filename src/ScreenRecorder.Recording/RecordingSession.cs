@@ -24,12 +24,12 @@ public sealed class RecordingSession : IRecordingSession
     private readonly ScreenTarget? _target;
     private readonly string? _ffmpeg; // optional: only the ffmpeg encoder presets use it
     private readonly Action<string> _log;
-    private readonly List<VideoTrackRecorder> _video = [];
-    private readonly List<(VideoTrackRecorder Rec, CameraSettings Cam)> _cameraTracks = [];
+    private readonly List<IVideoTrack> _video = [];
+    private readonly List<(IVideoTrack Rec, CameraSettings Cam)> _cameraTracks = [];
     private readonly List<AudioTrackRecorder> _audio = [];
     private readonly List<string> _warnings = [];
     private MouseRecorder? _mouse;
-    private VideoTrackRecorder? _screen;
+    private IVideoTrack? _screen;
     private RectI _screenArea;
     private IScreenSource? _screenSource;
     private IDisposable? _timerResolution;
@@ -106,14 +106,17 @@ public sealed class RecordingSession : IRecordingSession
         foreach (var cam in _s.Cameras)
         {
             var rate = FrameRate.Parse(cam.FrameRate);
-            var src = _platform.OpenCamera(new CameraRequest(cam.DeviceName, CameraDevice.IdOf(cam, _platform), cam.Width, cam.Height, rate, cam.ModeKey, _ffmpeg, _log));
-            StartSource(src);
+            var request = new CameraRequest(cam.DeviceName, CameraDevice.IdOf(cam, _platform), cam.Width, cam.Height, rate, cam.ModeKey, _ffmpeg, _log);
             var preset = EncoderPreset.ById(cam.EncoderPreset);
             var file = $"camera-{ci}_{FileNames.Sanitize(cam.DeviceName)}.{preset.Container}";
-            var rec = new VideoTrackRecorder($"camera-{ci}", src, Clock,
-                new RawVideoEncodeJob(cam.Width, cam.Height, rate, preset, default, default, cam.DeviceName,
-                    Path.Combine(Folder, file)),
-                _platform, _ffmpeg, _log);
+            var job = new RawVideoEncodeJob(cam.Width, cam.Height, rate, preset, default, default, cam.DeviceName, Path.Combine(Folder, file));
+            var rec = OpenRaw($"camera-{ci}", request, job);
+            if (rec is null)
+            {
+                var src = _platform.OpenCamera(request);
+                StartSource(src);
+                rec = new VideoTrackRecorder($"camera-{ci}", src, Clock, job, _platform, _ffmpeg, _log);
+            }
             _video.Add(rec);
             _cameraTracks.Add((rec, cam));
             _log($"Camera {ci}: {cam.DeviceName} {cam.Width}x{cam.Height} @ {rate} fps");
@@ -151,14 +154,37 @@ public sealed class RecordingSession : IRecordingSession
             _log($"Audio: {(a.Loopback ? "system/loopback" : "input")} '{a.DeviceName}' {a.SampleRate} Hz, {a.Channels} ch");
     }
 
+    /// <summary>The camera as a raw track, or null if it should be encoded live.</summary>
+    private IVideoTrack? OpenRaw(string id, CameraRequest request, RawVideoEncodeJob job)
+    {
+        if (!RawVideoFormat.NeededFor(job.Width, job.Height, job.Rate.Value) || _platform.OpenRawCamera(request) is not { } camera) return null;
+        var rec = new RawCameraRecorder(id, camera, Clock, job, j => VideoSinks.Create(j, _platform, _ffmpeg, _log), _log);
+        try
+        {
+            if (rec.TryOpen())
+            {
+                rec.CheckSpace();
+                return rec;
+            }
+        }
+        catch
+        {
+            rec.Dispose();
+            throw;
+        }
+        _log($"[{id}] can't be stored uncompressed ({rec.SourceError}); encoding it live.");
+        rec.Dispose();
+        return null;
+    }
+
     private async Task WaitForSourcesAsync(CancellationToken ct)
     {
         var deadline = Stopwatch.StartNew();
-        while (deadline.Elapsed < TimeSpan.FromSeconds(10) && _video.Any(v => !v.Source.HasFrame && v.Source.Error is null))
+        while (deadline.Elapsed < TimeSpan.FromSeconds(10) && _video.Any(v => !v.HasFrame && v.SourceError is null))
             await Task.Delay(50, ct);
-        foreach (var v in _video.Where(v => !v.Source.HasFrame))
+        foreach (var v in _video.Where(v => !v.HasFrame))
         {
-            var msg = v.Source.Error ?? $"{v.Id}: no frames yet; the track will be black until the source delivers.";
+            var msg = v.SourceError ?? $"{v.Id}: no frames yet; the track will be black until the source delivers.";
             _warnings.Add(msg);
             _log(msg);
         }
@@ -185,12 +211,12 @@ public sealed class RecordingSession : IRecordingSession
                 CreationUtc = t0Utc,
                 Title = string.IsNullOrEmpty(_s.Project) ? v.Job.Title : $"{_s.Project} – {v.Job.Title}",
             };
-            var replacement = new VideoTrackRecorder(v.Id, v.Source, Clock, job, _platform, _ffmpeg, _log);
+            var replacement = v.WithJob(job);
             _video[i] = replacement;
             if (v == _screen) _screen = replacement;
             for (int c = 0; c < _cameraTracks.Count; c++)
                 if (_cameraTracks[c].Rec == v) _cameraTracks[c] = (replacement, _cameraTracks[c].Cam);
-            replacement.StartEncoder();
+            replacement.Start();
         }
 
         // Audio files
@@ -227,7 +253,7 @@ public sealed class RecordingSession : IRecordingSession
             if (_mouse.Warning is not null) _warnings.Add(_mouse.Warning);
         }
 
-        foreach (var v in _video) v.StartPacer();
+        foreach (var v in _video) v.Run();
         _status = BuildStatus();
     }
 
@@ -251,7 +277,7 @@ public sealed class RecordingSession : IRecordingSession
         foreach (var v in _video)
         {
             var name = v == _screen ? "Screen" : _cameraTracks.FirstOrDefault(c => c.Rec == v).Cam?.DeviceName ?? v.Id;
-            list.Add(() => new TrackStatus(v.Id, TrackKind.Video, name, v.FramesWritten, v.LateFrames, v.Error ?? v.Source.Error ?? v.Stall));
+            list.Add(() => new TrackStatus(v.Id, TrackKind.Video, name, v.FramesWritten, v.LateFrames, v.Error ?? v.SourceError ?? v.Stall));
         }
         foreach (var a in _audio)
             list.Add(() => new TrackStatus(a.Id, TrackKind.Audio, a.DeviceName, a.Stats?.FramesWritten ?? 0, 0, a.Error));
@@ -269,17 +295,17 @@ public sealed class RecordingSession : IRecordingSession
 
         await Task.Run(() =>
         {
-            var videoTasks = _video.Select(v => Task.Run(() => v.Finish(TimeSpan.FromMinutes(30)))).ToArray();
+            var videoTasks = _video.Select(v => Task.Run(() => v.Finish(TimeSpan.FromMinutes(30), progress))).ToArray();
+            progress?.Report("Finishing encodes…");
             Parallel.ForEach(_audio, a => a.Finish());
             _mouse?.Stop();
-            progress?.Report("Finishing encodes…");
             Task.WaitAll(videoTasks);
             if (_mouse is not null)
             {
                 try { MouseTrackFile.SortByTime(Path.Combine(Folder, "mouse.csv")); }
                 catch (Exception ex) { _warnings.Add($"Could not sort mouse track: {ex.Message}"); }
             }
-            foreach (var v in _video) v.Source.Dispose();
+            foreach (var v in _video) v.CloseSource();
         });
 
         var manifest = BuildManifest();
@@ -333,7 +359,7 @@ public sealed class RecordingSession : IRecordingSession
                 Role = isScreen ? "screen" : "camera",
                 File = Path.GetFileName(v.Job.OutputPath),
                 Name = isScreen ? $"Screen ({_target?.Kind})" : cam?.DeviceName ?? v.Id,
-                Source = isScreen ? DescribeTarget() : (v.Source as ICameraSource)?.ModeDescription is { } mode ? $"{cam?.DeviceName} ({mode})" : cam?.DeviceName,
+                Source = isScreen ? DescribeTarget() : v.ModeDescription is { } mode ? $"{cam?.DeviceName} ({mode})" : cam?.DeviceName,
                 StartTimecode = v.Job.StartTimecode.ToString(),
                 DurationSeconds = (double)v.FramesWritten * v.Rate.Denominator / v.Rate.Numerator,
                 FrameRate = v.Rate.ToFfmpeg(),
@@ -345,7 +371,7 @@ public sealed class RecordingSession : IRecordingSession
                 LateFrames = v.LateFrames,
                 Encoder = v.Job.Preset.Id,
                 EncoderName = v.EncoderDescription,
-                Error = v.Error ?? v.Source.Error,
+                Error = v.Error ?? v.SourceError,
             };
             if (isScreen)
             {
@@ -366,6 +392,7 @@ public sealed class RecordingSession : IRecordingSession
                 m.Warnings.Add($"{v.Id}: the encoder could not keep up, so the video stutters: {v.EncoderRepeats} of {v.FramesWritten} frames repeat an earlier one. Use a smaller size, a lower frame rate or a faster encoder.");
             else if (v.LateFrames > 0)
                 m.Warnings.Add($"{v.Id}: {v.LateFrames} frames were emitted late (encoder or system could not keep up). Timing is preserved but motion may stutter; try a GPU encoder or a lower frame rate.");
+            if (v.Warning is not null) m.Warnings.Add($"{v.Id}: {v.Warning}");
             if (t.Error is not null) m.Warnings.Add($"{v.Id}: {t.Error}");
             m.Tracks.Add(t);
         }

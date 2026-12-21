@@ -47,6 +47,7 @@ Each video track has its own frame rate (e.g. screen at 60 fps, webcam at 30 fps
 1. Run ScreenRecorder. It opens on an overview of the current setup, which links to each settings page and lists anything that would stop a recording.
 2. **Screen video**: pick *Full screen* (monitor), *Window* (browsers are listed first) or *Region* (**Select…** to drag a rectangle, or type X/Y/W/H in physical pixels; in points on macOS). Then choose the frame rate and encoder.
 3. **Cameras**: tick one or more. Select a camera to pick its mode (size, fps and pixel format as reported by the driver; *Auto* picks the best one for the output size/fps), its output size, fps and encoder. If the delivered size differs from the output size the image is scaled to fit (letterboxed).
+   * **Above 4K30 (Windows)** a camera with an uncompressed mode (YUY2, NV12) is stored as it is while recording (`camera-N_<name>.raw` with a `.raw.json`), and encoded when you stop. 4K60 needs about 60 GB per minute and a fast SSD until then; 20 GB of the disk always stays free. The raw files are deleted once every frame is in the video. If encoding fails or is interrupted they are kept: use *Cameras → Encode a leftover raw recording*.
 4. **Audio**: tick any output devices (system audio) and any microphones. Each becomes its own WAV.
 5. **Mouse track**: choose a sample rate (default 120 Hz). Optionally log every raw move.
 6. **Timecode**: *Time of day* (default), *Zero* or a *Custom* start such as `01:00:00:00`.

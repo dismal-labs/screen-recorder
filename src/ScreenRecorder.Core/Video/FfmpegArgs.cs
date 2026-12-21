@@ -13,15 +13,17 @@ public sealed record RawVideoEncodeJob(
     DateTime CreationUtc,
     string Title,
     string OutputPath,
-    string? ExtraArgs = null);
+    string? ExtraArgs = null,
+    // False when encoding a finished recording: quality then goes before speed.
+    bool Live = true);
 
 public static class FfmpegArgs
 {
     /// <summary>
-    /// p5 up to 4K30. Above that p1: at 4K60 an RTX 4090 managed 72 fps with p5 (46 while recording), 98 with p4 and
+    /// p5 up to 4K30 and when not live. Above that p1: at 4K60 an RTX 4090 managed 72 fps with p5 (46 while recording), 98 with p4 and
     /// 184 with p1. The quality target (-cq) stays the same, so the faster preset mostly costs file size.
     /// </summary>
-    private static string NvencPreset(RawVideoEncodeJob job) => job.Width * (double)job.Height * job.Rate.Value > 250e6 ? "p1" : "p5";
+    private static string NvencPreset(RawVideoEncodeJob job) => job.Live && RawVideoFormat.NeededFor(job.Width, job.Height, job.Rate.Value) ? "p1" : "p5";
 
     /// <summary>
     /// Whether frames are converted to NV12 (<see cref="Nv12Converter"/>) before they're piped to ffmpeg. For 8-bit 4:2:0

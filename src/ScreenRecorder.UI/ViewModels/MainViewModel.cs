@@ -2,6 +2,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using ScreenRecorder.Core.Overlay;
 using ScreenRecorder.Core.Session;
+using ScreenRecorder.Core.Video;
 using ScreenRecorder.Recording;
 using ScreenRecorder.UI.Backend;
 
@@ -41,7 +42,7 @@ public sealed partial class MainViewModel : ObservableObject
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsIdle), nameof(IsRecording), nameof(IsBusy), nameof(RecordButtonText))]
-    [NotifyCanExecuteChangedFor(nameof(StartStopCommand), nameof(RenderOverlayCommand), nameof(PreviewCommand))]
+    [NotifyCanExecuteChangedFor(nameof(StartStopCommand), nameof(RenderOverlayCommand), nameof(EncodeRawCommand), nameof(PreviewCommand))]
     public partial RecorderState State { get; set; }
 
     [ObservableProperty] public partial string StatusText { get; set; } = "Ready";
@@ -53,7 +54,7 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty] public partial string? LastFolder { get; set; }
 
     [ObservableProperty]
-    [NotifyCanExecuteChangedFor(nameof(RenderOverlayCommand))]
+    [NotifyCanExecuteChangedFor(nameof(RenderOverlayCommand), nameof(EncodeRawCommand))]
     public partial bool IsRenderingOverlay { get; set; }
 
     /// <summary>Start waits for this, as both want the same devices.</summary>
@@ -403,6 +404,34 @@ public sealed partial class MainViewModel : ObservableObject
         if (await _shell.PickFolderAsync("Choose a recording (the folder with session.json)", Output.Folder) is not { } folder) return;
         CollectSettings();
         await RenderAsync(folder);
+    }
+
+    /// <summary>Encodes camera recordings whose raw files were left behind by a crash or a failed encode.</summary>
+    [RelayCommand(CanExecute = nameof(CanRenderOverlay))]
+    private async Task EncodeRawAsync()
+    {
+        if (await _shell.PickFolderAsync("Choose a recording with a leftover raw camera file", Output.Folder) is not { } folder) return;
+        IsRenderingOverlay = true;
+        try
+        {
+            var takes = Directory.GetFiles(folder, "*" + RawTake.Extension);
+            if (takes.Length == 0) { StatusText = "There is no raw camera recording in that folder"; return; }
+            var ffmpeg = Ffmpeg.Path;
+            foreach (var take in takes)
+            {
+                var progress = new Progress<double>(p => { if (IsRenderingOverlay) StatusText = $"Encoding camera… {p:P0}"; });
+                var r = await Task.Run(() => RawEncoder.Encode(take, job => VideoSinks.Create(job, _backend, ffmpeg, Log), ((IProgress<double>)progress).Report));
+                Log($"Camera video written: {r.File} ({r.Frames} frames, {r.Encoder}); raw file deleted");
+            }
+            LastFolder = folder;
+            StatusText = $"Encoded the camera in {Path.GetFileName(folder)}";
+        }
+        catch (Exception ex)
+        {
+            Log("Encoding the raw camera recording failed, the raw file is kept: " + ex);
+            StatusText = "Encoding failed, the raw file is kept: " + ex.Message;
+        }
+        finally { IsRenderingOverlay = false; }
     }
 
     private async Task RenderAsync(string folder)
