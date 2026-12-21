@@ -1,7 +1,14 @@
 <Project>
   <PropertyGroup>
-    <!-- The one place the version is set (semver). The SDK appends "+<commit>" to the informational version. -->
-    <Version>0.2.0</Version>
+    <!--
+      The version comes from the latest v* git tag (v0.3.0 is 0.3.0); it is not set in any file.
+      Commits after a tag count as pre-releases of the next patch, e.g. 0.3.1-alpha.0.4.
+      The SDK appends "+<commit>" to the informational version.
+    -->
+    <MinVerTagPrefix>v</MinVerTagPrefix>
     <Product>ScreenRecorder</Product>
   </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="MinVer" Version="8.0.0" PrivateAssets="all" />
+  </ItemGroup>
 </Project>

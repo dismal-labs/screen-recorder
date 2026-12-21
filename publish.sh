@@ -8,7 +8,6 @@ case "$(uname -m)" in arm64|aarch64) arch=arm64 ;; *) arch=x64 ;; esac
 case "$(uname -s)" in Darwin) os=osx ;; *) os=linux ;; esac
 rid=${1:-$os-$arch}
 out=artifacts/$rid
-version=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' Directory.Build.props)
 rm -rf "$out"; mkdir -p "$out"
 
 publish() { dotnet publish "src/$1" -c Release -f net10.0 -r "$rid" --self-contained true -p:PublishSingleFile=true -p:DebugType=none --nologo -o "$2"; }
@@ -24,6 +23,9 @@ app=$out/ScreenRecorder.app
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 publish ScreenRecorder.App "$app/Contents/MacOS"
 publish ScreenRecorder.Overlay "$out"
+# From the git tag. Bundle versions are numbers only, so drop a pre-release suffix.
+version=$(dotnet msbuild src/ScreenRecorder.Core -t:MinVer -getProperty:MinVerVersion)
+version=${version%%-*}
 # macOS ends apps that use a microphone or camera without saying why here.
 cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
