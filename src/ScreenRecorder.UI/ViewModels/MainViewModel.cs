@@ -23,6 +23,7 @@ public sealed partial class MainViewModel : ObservableObject
     private bool _overviewQueued;
     private LayoutPreviewViewModel? _preview;
     private bool _closing, _closed;
+    private bool _recordingScreen, _previewingScreen;
 
     public OverviewViewModel Overview { get; }
     public ScreenViewModel Screen { get; }
@@ -240,6 +241,9 @@ public sealed partial class MainViewModel : ObservableObject
             if (_closed) return;
             var inputs = _backend.CreatePreviewInputs(target, _settings, Ffmpeg.Path, Log);
             _preview = new LayoutPreviewViewModel(inputs, _settings.Cameras.Select(c => c.DeviceName).ToList(), _settings.PreviewLayout, Log, _post);
+            _previewingScreen = ShowsOwnWindow(target);
+            UpdateExclusion();
+            _ = UpdateExclusionAfterAsync(_preview.Released);
             _shell.ShowPreview(_preview);
         }
         catch (Exception ex)
@@ -259,6 +263,27 @@ public sealed partial class MainViewModel : ObservableObject
         preview.Close();
         await preview.Released; // also covers a viewer the user closed a moment ago
         if (_preview == preview) _preview = null;
+    }
+
+    // ───────────────────────── hiding the own window ─────────────────────────
+
+    /// <summary>Capturing a single window never picks up this one.</summary>
+    private static bool ShowsOwnWindow(ScreenTarget? target) => target is { Kind: not CaptureSourceKind.Window };
+
+    private void UpdateExclusion() =>
+        Output.CapturingScreen = _recordingScreen || (_previewingScreen && _preview is { Released.IsCompleted: false });
+
+    private async Task UpdateExclusionAfterAsync(Task released)
+    {
+        try { await released; }
+        catch (Exception ex) { Log("Preview ended with an error: " + ex.Message); }
+        UpdateExclusion();
+    }
+
+    private void SetRecordingScreen(bool value)
+    {
+        _recordingScreen = value;
+        UpdateExclusion();
     }
 
     // ───────────────────────── recording ─────────────────────────
@@ -321,6 +346,7 @@ public sealed partial class MainViewModel : ObservableObject
             await ClosePreviewAsync().WaitAsync(cts.Token);
             _session = _backend.CreateSession(_settings, target, Ffmpeg.Path, Log);
             Log($"Starting session in {_session.Folder}");
+            SetRecordingScreen(ShowsOwnWindow(target));
             await _session.StartAsync(cts.Token);
             cts.Token.ThrowIfCancellationRequested();
             State = RecorderState.Recording;
@@ -331,6 +357,7 @@ public sealed partial class MainViewModel : ObservableObject
         {
             _session?.Dispose();
             _session = null;
+            SetRecordingScreen(false);
             State = RecorderState.Idle;
             if (cts.IsCancellationRequested)
             {
@@ -356,6 +383,7 @@ public sealed partial class MainViewModel : ObservableObject
         try
         {
             var manifest = await session.StopAsync(new Progress<string>(m => { if (State == RecorderState.Finishing) LiveHeading = m; }));
+            SetRecordingScreen(false); // rendering the cursor video can take a while
             Log($"Saved {manifest.Tracks.Count} tracks, {manifest.DurationSeconds:0.00} s, start TC {manifest.Timecode.MasterStart} → {session.Folder}");
             foreach (var t in manifest.Tracks)
                 Log($"   {t.Kind,-5} {t.File}  {(t.Frames is { } f ? $"{f} frames" : t.SampleFrames is { } sf ? $"{sf} samples" : t.Rows is { } r ? $"{r} rows" : "")}  TC {t.StartTimecode}{(t.Error is null ? "" : "  ERROR: " + t.Error)}");
@@ -381,6 +409,7 @@ public sealed partial class MainViewModel : ObservableObject
             StatusText = "The recording may be incomplete (see Activity)";
             session.Dispose();
             _session = null;
+            SetRecordingScreen(false);
             State = RecorderState.Idle;
             await ShowAsync(new DialogViewModel("Error while stopping", ex.Message));
         }
