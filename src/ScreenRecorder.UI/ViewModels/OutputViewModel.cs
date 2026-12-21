@@ -6,9 +6,10 @@ using ScreenRecorder.UI.Backend;
 
 namespace ScreenRecorder.UI.ViewModels;
 
-public sealed partial class OutputViewModel(IPlatformBackend backend, IShell shell, FfmpegViewModel ffmpeg) : PageViewModel("Output", "IconFolder")
+public sealed partial class OutputViewModel(IPlatformBackend backend, IShell shell, FfmpegViewModel ffmpeg, UpdateViewModel updates) : PageViewModel("Output", "IconFolder")
 {
     public FfmpegViewModel Ffmpeg => ffmpeg;
+    public UpdateViewModel Updates => updates;
     public PlatformCapabilities Capabilities => backend.Capabilities;
 
     [ObservableProperty] public partial string? Folder { get; set; }
@@ -77,6 +78,7 @@ public sealed partial class OutputViewModel(IPlatformBackend backend, IShell she
         CameraCircleSize = (decimal)Math.Clamp(s.CameraOverlay.SizePercent, 5, 90);
         ExcludeWindow = s.ExcludeRecorderWindowFromCapture;
         ffmpeg.ConfiguredPath = s.FfmpegPath;
+        updates.CheckOnStartup = s.CheckForUpdates;
     }
 
     public override void Save(RecordingSettings s)
@@ -88,5 +90,6 @@ public sealed partial class OutputViewModel(IPlatformBackend backend, IShell she
         if (CameraCircleSize is { } size) s.CameraOverlay.SizePercent = (double)size;
         s.ExcludeRecorderWindowFromCapture = ExcludeWindow;
         s.FfmpegPath = ffmpeg.ConfiguredPath?.Trim() ?? "";
+        s.CheckForUpdates = updates.CheckOnStartup;
     }
 }

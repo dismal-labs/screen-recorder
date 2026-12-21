@@ -43,6 +43,21 @@ Each video track has its own frame rate (e.g. screen at 60 fps, webcam at 30 fps
   * pointer positions come from the desktop's portal (GNOME and KDE provide them, wlroots desktops may not);
   * clicks and wheel are only recorded if your user may read `/dev/input` (`sudo usermod -aG input $USER`, then log in again). That lets every program you run read your keyboard too, so decide whether you want it.
 
+### Installing and updating
+
+Download from the [releases](https://github.com/dismal-labs/screen-recorder/releases). Each system installs and updates ScreenRecorder the way it does other software:
+
+| | Install | Updates |
+|---|---|---|
+| Windows | `ScreenRecorder-win-Setup.exe`: installs for your user only (no administrator needed), adds Start menu and desktop shortcuts, and appears in *Settings → Apps* to uninstall | ScreenRecorder offers the new version; *Update and restart* downloads it, checks it and restarts into it |
+| macOS | `ScreenRecorder-osx-arm64-Setup.pkg` (Apple silicon) or `-osx-x64-` (Intel) installs `ScreenRecorder.app` in *Applications*. **Not released yet** (see the macOS note above) | the same: the app is replaced in place and restarts |
+| Linux | `.deb` (Debian, Ubuntu: `sudo apt install ./screenrecorder_…_amd64.deb`) or `.rpm` (Fedora: `sudo dnf install ./screenrecorder-….rpm`). It installs to `/opt/screenrecorder`, with a menu entry and the `screenrecorder` command, and pulls in ffmpeg and the libraries it needs | ScreenRecorder offers the new version; *Update and restart* downloads the package and installs it with apt, dnf or zypper. Your desktop asks for your password, as for any system update |
+
+* When ScreenRecorder starts it asks GitHub for the newest release (turn it off under *Output → Updates*). Nothing is downloaded or installed until you choose *Update and restart*, and never while recording.
+* Every download is checked before it's installed: on Windows and macOS against the SHA-256 in the release's update feed, on Linux against the SHA-256 GitHub publishes for the package.
+* The zip and tar.gz downloads, and builds of your own, don't update themselves: they say when there's a new version and link to it.
+* The releases must be public for the check to work. To try it against a private repository, set `SCREENRECORDER_GITHUB_TOKEN` to a token that can read it. Builds look in the repository set by `UpdateRepository` in `src/ScreenRecorder.App/ScreenRecorder.App.csproj` (or `-p:UpdateRepository=…`, or `SCREENRECORDER_RELEASES_REPO` for `tools/package.py`).
+
 ### Building
 
 .NET 10 SDK. `publish.ps1` on Windows, `./publish.sh` on macOS and Linux; both write to `artifacts/`. Everything also compiles on any of the three systems. On macOS set `CODESIGN_IDENTITY` to a signing certificate, or macOS asks for the permissions again after every build. On Linux, run `add-to-menu.sh` in the published folder to get ScreenRecorder and its icon in the applications menu.
@@ -264,8 +279,13 @@ To release:
 
 1. Add a section to `CHANGELOG.md` and merge it to `main`. Bump the last number for fixes and the middle one for features.
 2. Tag it: `git tag -a v0.3.0 -m "ScreenRecorder 0.3.0"`.
-3. Run `python tools/package.py` to build the Windows zips and the Linux archive into `artifacts/release`.
-4. Publish both: `git push origin v0.3.0`, then `gh release create v0.3.0 --verify-tag artifacts/release/ScreenRecorder-0.3.0-*`.
+3. Run `python tools/package.py` to build the Windows zips, the Linux archive and the installers into `artifacts/release`:
+   * the Windows installer and its update feed (`ScreenRecorder-win-Setup.exe`, `ScreenRecorder-<version>-full.nupkg`, `releases.win.json`, `assets.win.json`, `RELEASES`) with [Velopack](https://velopack.io), whose `vpk` tool is pinned in `dotnet-tools.json` (`dotnet tool restore`). It runs on any system;
+   * the Linux `.deb` and `.rpm`, which need `dpkg-deb` and `rpmbuild` (`sudo apt install dpkg-dev rpm` on Debian or Ubuntu);
+   * on a Mac only, the macOS `.pkg` files and their feeds. Set `SIGN_APP_IDENTITY`, `SIGN_INSTALL_IDENTITY` and `NOTARY_PROFILE` to sign and notarize them, or Gatekeeper won't open them.
+
+   With a GitHub token (`gh auth login`, or `GITHUB_TOKEN`) it also fetches the previous release's package, so that Windows and macOS get a small delta update as well as the full one. `--no-installers` builds only the archives.
+4. Publish: `git push origin v0.3.0`, then run the `gh release create …` command the script prints last. It uploads the archives, the installers and the update feeds. The installed apps read the feeds, so a release without them isn't offered as an update.
 
 ## Limitations and next steps
 

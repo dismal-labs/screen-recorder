@@ -1,6 +1,10 @@
 ScreenRecorder - getting started on Windows 10 (2004+) / 11
 ============================================================
 
+0. Easier: download ScreenRecorder-win-Setup.exe from the release page instead.
+   It installs ScreenRecorder for you, adds it to the Start menu and keeps it
+   up to date. This zip doesn't update itself; it only tells you about new versions.
+
 1. Unzip this folder somewhere permanent, e.g. C:\Tools\ScreenRecorder
    (Tip: before unzipping, right-click the .zip > Properties > tick "Unblock" > OK.)
 

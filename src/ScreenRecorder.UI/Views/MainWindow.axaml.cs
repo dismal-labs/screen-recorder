@@ -19,10 +19,10 @@ public sealed partial class MainWindow : Window, IShell
 
     public MainViewModel ViewModel { get; }
 
-    public MainWindow(IPlatformBackend backend, string settingsPath, string logFile)
+    public MainWindow(IPlatformBackend backend, string settingsPath, string logFile, IUpdater? updater = null)
     {
         _backend = backend;
-        ViewModel = new MainViewModel(backend, this, settingsPath, logFile, a => Dispatcher.UIThread.Post(a));
+        ViewModel = new MainViewModel(backend, this, settingsPath, logFile, a => Dispatcher.UIThread.Post(a), updater);
         DataContext = ViewModel;
         InitializeComponent();
         Title = $"ScreenRecorder {Core.AppVersion.Version}";
@@ -113,6 +113,8 @@ public sealed partial class MainWindow : Window, IShell
     }
 
     public void ShowPreview(LayoutPreviewViewModel preview) => new LayoutPreviewWindow(preview, _backend).Show();
+
+    public void OpenUri(Uri uri) => _ = Launcher.LaunchUriAsync(uri);
 
     void IShell.Activate()
     {

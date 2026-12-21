@@ -17,13 +17,20 @@
     <PublishTrimmed>false</PublishTrimmed>
     <!-- Skia, HarfBuzz and ANGLE are native libraries: keep them inside the single file -->
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <!-- Where updates come from: the GitHub releases of this repository. It must be public, unless SCREENRECORDER_GITHUB_TOKEN is set. -->
+    <UpdateRepository Condition="'$(UpdateRepository)' == ''">https://github.com/dismal-labs/screen-recorder</UpdateRepository>
   </PropertyGroup>
+  <ItemGroup>
+    <AssemblyMetadata Include="UpdateRepository" Value="$(UpdateRepository)" />
+    <InternalsVisibleTo Include="ScreenRecorder.UI.Tests" />
+  </ItemGroup>
   <PropertyGroup Condition="$(TargetFramework.Contains('-windows'))">
     <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
     <ApplicationManifest>app.manifest</ApplicationManifest>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Avalonia.Desktop" Version="12.2.2" />
+    <PackageReference Include="Velopack" Version="1.2.161" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\ScreenRecorder.UI\ScreenRecorder.UI.csproj" />

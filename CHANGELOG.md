@@ -4,6 +4,8 @@ Versions follow [semantic versioning](https://semver.org). The number comes from
 
 ## Unreleased
 
+- Installers that keep ScreenRecorder up to date, each the way its system does it: `ScreenRecorder-win-Setup.exe` on Windows (per user, in *Settings → Apps*), `.deb` and `.rpm` packages on Linux (installed and updated by apt, dnf or zypper), and a `.pkg` for macOS once it has been tried on a Mac. On start, ScreenRecorder asks GitHub for a newer release and offers it; *Update and restart* checks the download's SHA-256, installs it and starts the new version. It never updates while recording, and the check can be turned off under *Output → Updates*.
+
 - Fixed: DaVinci Resolve could show an older take in a newly imported timeline, because the files of every take had the same names. All files except `session.json` now start with the take's date and time, such as `20261221_185515_screen.mov`.
 
 ## 0.4.0

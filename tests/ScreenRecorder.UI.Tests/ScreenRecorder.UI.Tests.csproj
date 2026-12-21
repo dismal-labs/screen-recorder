@@ -20,5 +20,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\ScreenRecorder.UI\ScreenRecorder.UI.csproj" />
+    <!-- For the updater (VelopackUpdater) -->
+    <ProjectReference Include="..\..\src\ScreenRecorder.App\ScreenRecorder.App.csproj" SetTargetFramework="TargetFramework=net10.0" />
   </ItemGroup>
 </Project>

@@ -40,6 +40,7 @@ public sealed partial class MainViewModel : ObservableObject
     public OutputViewModel Output { get; }
     public ActivityViewModel Activity { get; }
     public FfmpegViewModel Ffmpeg { get; }
+    public UpdateViewModel Updates { get; }
     public EncoderCatalog Catalog { get; }
     public IReadOnlyList<PageViewModel> Pages { get; }
 
@@ -101,7 +102,7 @@ public sealed partial class MainViewModel : ObservableObject
         _ => "Start recording",
     };
 
-    public MainViewModel(IPlatformBackend backend, IShell shell, string settingsPath, string logFile, Action<Action> post)
+    public MainViewModel(IPlatformBackend backend, IShell shell, string settingsPath, string logFile, Action<Action> post, IUpdater? updater = null)
     {
         (_backend, _shell, _settingsPath) = (backend, shell, settingsPath);
         _settings = RecordingSettings.LoadOrDefault(settingsPath);
@@ -114,7 +115,8 @@ public sealed partial class MainViewModel : ObservableObject
         Transcript = new TranscriptViewModel(shell, Log);
         Mouse = new MouseViewModel(Catalog);
         Timecode = new TimecodeViewModel();
-        Output = new OutputViewModel(backend, shell, Ffmpeg);
+        Updates = new UpdateViewModel(updater ?? new NoUpdater(), shell, Log, () => IsIdle);
+        Output = new OutputViewModel(backend, shell, Ffmpeg, Updates);
         IReadOnlyList<PageViewModel> setup = [Screen, Cameras, Audio, Transcript, Mouse, Timecode, Output];
         Overview = new OverviewViewModel(setup, p => Page = p);
         Pages = [Overview, .. setup, Activity];
@@ -142,6 +144,7 @@ public sealed partial class MainViewModel : ObservableObject
         await Task.WhenAll(SetUpEncodersAsync(), Screen.RefreshAsync(), Audio.RefreshAsync(), Cameras.RefreshAsync());
         _devicesListed = true;
         QueueOverview();
+        _ = Updates.CheckOnStartupAsync(); // not awaited: Start waits for this method, and GitHub may be slow
     }
 
     // Once per batch of changes, and not before the devices are known: until then everything looks missing.
@@ -641,6 +644,7 @@ public sealed partial class MainViewModel : ObservableObject
             _closed = true;
             Ffmpeg.CancelDownload();
             Transcript.CancelDownload();
+            Updates.CancelDownload();
             CollectSettings();
             SaveSettings();
             _preview?.Close();
