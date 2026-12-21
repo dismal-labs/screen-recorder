@@ -143,6 +143,19 @@ public class FfmpegArgsTests
     }
 
     [Theory]
+    [InlineData(1920, 1080, "60", "p5")]
+    [InlineData(3840, 2160, "30", "p5")]
+    [InlineData(3840, 2160, "59.94", "p1")]
+    public void NvencUsesItsFastPresetWhereTheOthersCantKeepUp(int width, int height, string fps, string preset)
+    {
+        foreach (var p in EncoderPreset.All.Where(p => p.Id.StartsWith("nvenc-")))
+        {
+            var a = FfmpegArgs.ForRawEncode(new RawVideoEncodeJob(width, height, FrameRate.Parse(fps), p, default, DateTime.UtcNow, "t", "o.mov"));
+            Assert.Equal(preset, a[a.IndexOf("-preset") + 1]);
+        }
+    }
+
+    [Theory]
     [InlineData("nvenc-h264", 3840, null, true)]
     [InlineData("nvenc-h264", 3840, "-pix_fmt yuv444p", false)]
     [InlineData("x264", 1920, "-vf hflip", false)]

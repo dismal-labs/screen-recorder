@@ -18,6 +18,12 @@ public sealed record RawVideoEncodeJob(
 public static class FfmpegArgs
 {
     /// <summary>
+    /// p5 up to 4K30. Above that p1: at 4K60 an RTX 4090 managed 72 fps with p5 (46 while recording), 98 with p4 and
+    /// 184 with p1. The quality target (-cq) stays the same, so the faster preset mostly costs file size.
+    /// </summary>
+    private static string NvencPreset(RawVideoEncodeJob job) => job.Width * (double)job.Height * job.Rate.Value > 250e6 ? "p1" : "p5";
+
+    /// <summary>
     /// Whether frames are converted to NV12 (<see cref="Nv12Converter"/>) before they're piped to ffmpeg. For 8-bit 4:2:0
     /// presets that is what the encoder needs anyway, at under half the data; ffmpeg's own BGRA conversion can't keep up
     /// with 4K60. Extra arguments that choose a filter or pixel format get the full-colour BGRA frames.
@@ -59,7 +65,8 @@ public static class FfmpegArgs
             args.AddRange(bt709);
         }
 
-        args.AddRange(job.Preset.Args.Select(a => nv12 && a == "yuv420p" ? "nv12" : a.Replace("{gop}", gop.ToString(CultureInfo.InvariantCulture))));
+        args.AddRange(job.Preset.Args.Select(a => nv12 && a == "yuv420p" ? "nv12"
+            : a.Replace("{gop}", gop.ToString(CultureInfo.InvariantCulture)).Replace("{nvenc}", NvencPreset(job))));
 
         if (!string.IsNullOrWhiteSpace(job.ExtraArgs))
             args.AddRange(SplitCommandLine(job.ExtraArgs));

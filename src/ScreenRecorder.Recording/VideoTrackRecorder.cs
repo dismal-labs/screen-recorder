@@ -7,7 +7,8 @@ namespace ScreenRecorder.Recording;
 /// Constant-frame-rate pacer + encoder for one video track. Frame N is emitted for master-clock time
 /// T0 + N/fps using the source's most recent frame, so the file's timeline is locked to the session clock
 /// regardless of how irregularly the source delivers frames (static screens, 144 Hz monitors, webcams
-/// dropping frames, encoder stalls). The track ends exactly at the session stop time. The encoder is an
+/// dropping frames, encoder stalls). It never waits for the encoder: one that is too slow gets fewer different
+/// pictures and finishes later, but the timing holds. The track ends exactly at the session stop time. The encoder is an
 /// <see cref="IVideoFrameSink"/>: built in (the OS's H.264/HEVC encoder, PNG) or an ffmpeg process.
 /// </summary>
 public sealed class VideoTrackRecorder : IDisposable
@@ -31,7 +32,7 @@ public sealed class VideoTrackRecorder : IDisposable
     public long FramesWritten { get; private set; }
     /// <summary>Frames where the source had no new image (static screen, slow camera).</summary>
     public long RepeatedFrames { get; private set; }
-    /// <summary>Frames emitted late as catch-up after the pacer/encoder stalled.</summary>
+    /// <summary>Frames that repeat an earlier picture because the pacer or the encoder didn't keep up.</summary>
     public long LateFrames { get; private set; }
     public string? Error => _error ?? _sink?.Error;
     /// <summary>The encoder that actually runs (which OS encoder, PNG, or ffmpeg).</summary>
@@ -75,6 +76,7 @@ public sealed class VideoTrackRecorder : IDisposable
         var buffer = new byte[_job.Width * _job.Height * 4];
         var sink = _sink!;
         long next = 0;
+        bool waiting = true; // the buffer holds a picture the encoder hasn't got yet (black at first)
         try
         {
             while (!_abort)
@@ -92,7 +94,8 @@ public sealed class VideoTrackRecorder : IDisposable
 
                 if (_source.TryCopyLatest(buffer, out var isNew))
                 {
-                    if (!isNew) RepeatedFrames++;
+                    if (isNew) waiting = true;
+                    else RepeatedFrames++;
                 }
                 else
                 {
@@ -101,17 +104,20 @@ public sealed class VideoTrackRecorder : IDisposable
 
                 for (long n = next; n < due; n++)
                 {
-                    sink.WriteFrame(buffer);
-                    if (n > next) LateFrames++;
+                    if (waiting && sink.TryWriteFrame(buffer)) waiting = false;
+                    else
+                    {
+                        sink.RepeatFrame();
+                        if (waiting || n > next) LateFrames++;
+                    }
                     FramesWritten++;
                 }
                 next = due;
 
-                // Each catch-up repeats one picture, so an encoder that is too slow freezes the video for longer and longer.
-                if (!_fallingBehind && FramesBehind(next) > rate.Value)
+                if (!_fallingBehind && waiting)
                 {
                     _fallingBehind = true;
-                    _log($"[{Id}] the encoder can't keep up with {_job.Width}x{_job.Height} @ {rate} fps: the picture will freeze. Use a smaller size, a lower frame rate or a faster encoder.");
+                    _log($"[{Id}] the encoder can't keep up with {_job.Width}x{_job.Height} @ {rate} fps: the video will stutter. Use a smaller size, a lower frame rate or a faster encoder.");
                 }
             }
         }
@@ -121,8 +127,6 @@ public sealed class VideoTrackRecorder : IDisposable
             _log($"[{Id}] {_error}");
         }
     }
-
-    private long FramesBehind(long next) => _job.Rate.FrameIndexAt(_clock.Clock.Now - _clock.T0, _clock.Frequency) + 1 - next;
 
     /// <summary>Waits for the pacer to reach the stop point, then lets the encoder finalise the file.</summary>
     public void Finish(TimeSpan encoderTimeout)

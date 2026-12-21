@@ -18,6 +18,15 @@ public interface IVideoFrameSink : IDisposable
     void Start();
     /// <summary>Queues one frame (copied). Blocks when the encoder is behind; throws if the encoder failed.</summary>
     void WriteFrame(ReadOnlySpan<byte> bgra);
+    /// <summary>
+    /// Queues one frame (copied) without waiting for the encoder. False when the buffers are full; the caller then
+    /// repeats the previous frame instead. Throws if the encoder failed.
+    /// </summary>
+    bool TryWriteFrame(ReadOnlySpan<byte> bgra);
+    /// <summary>Queues the previous frame once more. Needs no buffer and never waits.</summary>
+    void RepeatFrame();
+    /// <summary>Frames queued but not yet taken by the encoder.</summary>
+    int Pending { get; }
     /// <summary>Flushes and finalises the file. Returns false if it didn't finish within <paramref name="timeout"/>.</summary>
     bool Complete(TimeSpan timeout);
     /// <summary>Stops as quickly as possible (the file may be unusable).</summary>
@@ -29,19 +38,27 @@ public interface IVideoFrameSink : IDisposable
 
 /// <summary>
 /// Base class for in-process encoders: the pacer thread copies each frame into a pooled buffer and a
-/// dedicated worker thread (MTA on Windows, for COM/Media Foundation) consumes them. A small pool gives
-/// back-pressure, exactly like a full ffmpeg pipe, so memory stays flat however long the recording is.
+/// dedicated worker thread (MTA on Windows, for COM/Media Foundation) consumes them. <see cref="WriteFrame"/> waits for
+/// a buffer from a small pool. Live recordings use <see cref="TryWriteFrame"/>, for which the pool grows up to
+/// <see cref="MaxLiveBytes"/>, so memory stays bounded however long the recording is.
 /// </summary>
 public abstract class ThreadedFrameSink : IVideoFrameSink
 {
     private readonly BlockingCollection<byte[]> _free;
-    private readonly BlockingCollection<byte[]> _queue;
+    private readonly BlockingCollection<byte[]?> _queue; // null repeats the frame before it
+    private readonly Dictionary<byte[], int> _uses = []; // by reference; guarded by itself
+    private readonly int _maxBuffers;
+    private int _buffers; // changed by the writing thread only
+    private bool _any;
     private readonly CancellationTokenSource _abort = new();
     private readonly ManualResetEventSlim _started = new();
     private readonly string _name;
     private Thread? _thread;
     private Exception? _startError;
     private volatile string? _error;
+
+    /// <summary>Limit for the frames of one live track that wait for the encoder.</summary>
+    private const long MaxLiveBytes = 768L << 20;
 
     protected int Width { get; }
     protected int Height { get; }
@@ -59,8 +76,10 @@ public abstract class ThreadedFrameSink : IVideoFrameSink
         Height = height;
         _name = name;
         _free = new BlockingCollection<byte[]>(new ConcurrentBag<byte[]>());
-        for (int i = 0; i < Math.Max(2, poolSize); i++) _free.Add(new byte[width * height * 4]);
-        _queue = new BlockingCollection<byte[]>(new ConcurrentQueue<byte[]>());
+        _buffers = Math.Max(2, poolSize) + 1; // the worker keeps the last frame for repeats
+        for (int i = 0; i < _buffers; i++) _free.Add(new byte[width * height * 4]);
+        _maxBuffers = (int)Math.Clamp(MaxLiveBytes / FrameBytes, _buffers, 120);
+        _queue = new BlockingCollection<byte[]?>(new ConcurrentQueue<byte[]?>());
     }
 
     public void Start()
@@ -82,16 +101,59 @@ public abstract class ThreadedFrameSink : IVideoFrameSink
         byte[] buf;
         try { buf = _free.Take(_abort.Token); }
         catch (OperationCanceledException) { throw new InvalidOperationException(_error ?? "Encoder stopped."); }
-        bgra[..FrameBytes].CopyTo(buf);
-        try { _queue.Add(buf, _abort.Token); }
+        Enqueue(bgra, buf);
+    }
+
+    public bool TryWriteFrame(ReadOnlySpan<byte> bgra)
+    {
+        if (_error is not null) throw new InvalidOperationException(_error);
+        if (!_free.TryTake(out var buf))
+        {
+            if (_buffers >= _maxBuffers) return false;
+            buf = GC.AllocateUninitializedArray<byte>(FrameBytes);
+            _buffers++;
+        }
+        Enqueue(bgra, buf);
+        return true;
+    }
+
+    public void RepeatFrame()
+    {
+        if (_error is not null) throw new InvalidOperationException(_error);
+        if (!_any) throw new InvalidOperationException("There is no frame to repeat.");
+        Enqueue(null);
+    }
+
+    public int Pending => _queue.Count;
+
+    private void Enqueue(ReadOnlySpan<byte> bgra, byte[] buffer)
+    {
+        bgra[..FrameBytes].CopyTo(buffer);
+        Enqueue(buffer);
+        _any = true;
+    }
+
+    private void Enqueue(byte[]? item)
+    {
+        try { _queue.Add(item, _abort.Token); }
         catch (OperationCanceledException) { throw new InvalidOperationException(_error ?? "Encoder stopped."); }
         catch (InvalidOperationException) { throw new InvalidOperationException("Encoder already completed."); }
     }
 
-    /// <summary>Returns a frame buffer to the pool once the encoder no longer needs it.</summary>
+    /// <summary>Ends one use of a frame buffer: call it once for each <see cref="OnFrame"/>, from any thread.</summary>
     protected void Release(byte[] buffer)
     {
-        if (!_free.IsAddingCompleted) _free.Add(buffer);
+        lock (_uses)
+        {
+            if (--_uses[buffer] > 0) return;
+            _uses.Remove(buffer);
+        }
+        _free.Add(buffer);
+    }
+
+    private void Use(byte[] buffer)
+    {
+        lock (_uses) _uses[buffer] = _uses.GetValueOrDefault(buffer) + 1;
     }
 
     public bool Complete(TimeSpan timeout)
@@ -125,8 +187,18 @@ public abstract class ThreadedFrameSink : IVideoFrameSink
         _started.Set();
         try
         {
+            byte[]? last = null;
             foreach (var frame in _queue.GetConsumingEnumerable(_abort.Token))
-                OnFrame(frame);
+            {
+                if (frame is not null)
+                {
+                    Use(frame);
+                    if (last is not null) Release(last);
+                    last = frame;
+                }
+                Use(last!);
+                OnFrame(last!);
+            }
             OnComplete();
         }
         catch (OperationCanceledException) { }
@@ -149,7 +221,9 @@ public abstract class ThreadedFrameSink : IVideoFrameSink
 
     /// <summary>Runs on the worker thread before any frame; throw to make <see cref="Start"/> fail.</summary>
     protected abstract void OnStart();
-    /// <summary>Encodes one frame. Call <see cref="Release"/> when the buffer may be reused.</summary>
+    /// <summary>
+    /// Encodes one frame. Call <see cref="Release"/> when done with the buffer. It must not be changed, as a repeat passes it again.
+    /// </summary>
     protected abstract void OnFrame(byte[] bgra);
     /// <summary>Drains the encoder and finalises the file.</summary>
     protected abstract void OnComplete();
