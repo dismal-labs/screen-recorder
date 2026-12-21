@@ -7,7 +7,8 @@ namespace ScreenRecorder.Core.Layout;
 /// <summary>
 /// Opens the sources and composes them at about 30 fps on its own thread. That thread owns every device;
 /// <see cref="Completion"/> finishes once they're all released, so a recording can then open them.
-/// Nothing is written to disk.
+/// Nothing is written to disk. While a recording needs the devices, <see cref="SwitchInputs"/> hands them over and
+/// back; the last pictures stay up in between.
 /// </summary>
 public sealed class LayoutPreviewEngine
 {
@@ -16,7 +17,9 @@ public sealed class LayoutPreviewEngine
     private const int TileInterval = 5;
     private const int MaxCanvasWidth = 1920, MaxCanvasHeight = 1200;
 
-    private readonly IPreviewInputs _inputs;
+    private IPreviewInputs? _inputs; // only used on the engine thread
+    private readonly object _switchLock = new();
+    private (IPreviewInputs? Inputs, TaskCompletionSource Done)? _switch;
     private readonly Action<string> _log;
     private readonly object _frontLock = new();
     private readonly CancellationTokenSource _stop = new();
@@ -46,11 +49,26 @@ public sealed class LayoutPreviewEngine
 
     public void Start()
     {
-        var t = new Thread(Run) { IsBackground = true, Name = "Layout preview" };
+        // Below normal: a recording that runs at the same time comes first.
+        var t = new Thread(Run) { IsBackground = true, Name = "Layout preview", Priority = ThreadPriority.BelowNormal };
         t.Start();
     }
 
     public void Stop() => _stop.Cancel();
+
+    /// <summary>
+    /// Releases every device, which has happened when the task finishes, and goes on with <paramref name="inputs"/>.
+    /// With null it only shows the last pictures until the next call.
+    /// </summary>
+    public Task SwitchInputs(IPreviewInputs? inputs)
+    {
+        lock (_switchLock)
+        {
+            var done = _switch?.Done ?? new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            _switch = (inputs, done);
+            return Task.WhenAny(done.Task, Completion); // stopping releases them too
+        }
+    }
 
     /// <summary>Gives access to the newest picture. Keep it short: it blocks the engine.</summary>
     public void WithFrame(Action<BgraImage> use)
@@ -72,28 +90,66 @@ public sealed class LayoutPreviewEngine
         LiveInput? screen = null, camera = null;
         string? problem = null;
         IDisposable? timer = null;
-        try
+        int? openCamera = null;
+        BgraImage? screenImage = null, cameraImage = null; // kept while the inputs are switched
+
+        void Open()
         {
+            if (_inputs is null) return;
             timer = _inputs.RaiseTimerResolution();
-            try { if (_inputs.OpenScreen() is { } picture) screen = new LiveInput(picture); }
+            try
+            {
+                if (_inputs.OpenScreen() is { } picture) screen = new LiveInput(picture);
+                else screenImage = null;
+            }
             catch (Exception ex)
             {
                 // Layouts are still useful with a placeholder.
+                screenImage = null;
                 problem = "Screen: " + ex.Message;
                 _log("Preview: screen capture failed: " + ex.Message);
             }
             mics = _inputs.OpenMicrophones();
+        }
 
-            int openCamera = -1, frame = 0;
+        void Release()
+        {
+            foreach (var d in new IDisposable?[] { screen, camera }.Concat(mics))
+            {
+                try { d?.Dispose(); }
+                catch (Exception ex) { _log("Preview: could not release a device: " + ex.Message); }
+            }
+            timer?.Dispose();
+            (screen, camera, mics, timer, problem, openCamera) = (null, null, [], null, null, null);
+        }
+
+        try
+        {
+            Open();
+            int frame = 0;
             long last = Stopwatch.GetTimestamp();
             while (!_stop.IsCancellationRequested)
             {
-                if (_cameraIndex != openCamera)
+                (IPreviewInputs? Inputs, TaskCompletionSource Done)? change;
+                lock (_switchLock) (change, _switch) = (_switch, null);
+                if (change is { } c)
                 {
+                    Release();
+                    _inputs = c.Inputs;
+                    c.Done.SetResult();
+                    Open();
+                }
+                if (_inputs is not null && _cameraIndex != openCamera)
+                {
+                    if (openCamera is not null) cameraImage = null; // another camera, not the same one reopened
                     openCamera = _cameraIndex;
                     camera?.Dispose();
-                    camera = openCamera >= 0 && openCamera < _inputs.CameraCount ? new LiveInput(_inputs.OpenCamera(openCamera)) : null;
+                    camera = null;
+                    if (openCamera >= 0 && openCamera < _inputs.CameraCount) camera = new LiveInput(_inputs.OpenCamera(openCamera.Value));
+                    else cameraImage = null;
                 }
+                if (screen is not null) screenImage = screen.Latest() ?? (screen.Failed ? null : screenImage);
+                if (camera is not null) cameraImage = camera.Latest() ?? (camera.Failed ? null : cameraImage);
 
                 long now = Stopwatch.GetTimestamp();
                 var elapsed = Stopwatch.GetElapsedTime(last, now).TotalSeconds;
@@ -104,8 +160,8 @@ public sealed class LayoutPreviewEngine
                 if (view.Width >= 16 && view.Height >= 16) // not minimised
                 {
                     bool tiles = frame++ % TileInterval == 0;
-                    Compose(view, tiles, screen?.Latest(), camera?.Latest());
-                    Status = DescribeSources(screen, camera, mics, problem);
+                    Compose(view, tiles, screenImage, cameraImage);
+                    Status = _inputs is null ? "Waiting for the recording…" : DescribeSources(screen, camera, mics, problem);
                     FrameReady?.Invoke(tiles);
                 }
 
@@ -121,12 +177,7 @@ public sealed class LayoutPreviewEngine
         }
         finally
         {
-            foreach (var d in new IDisposable?[] { screen, camera }.Concat(mics))
-            {
-                try { d?.Dispose(); }
-                catch (Exception ex) { _log("Preview: could not release a device: " + ex.Message); }
-            }
-            timer?.Dispose();
+            Release();
             _completion.SetResult();
         }
     }
@@ -205,9 +256,13 @@ public sealed class LayoutPreviewEngine
             return _hasImage ? _image : null;
         }
 
+        private string? Error => _source.Error ?? _opening.Exception?.GetBaseException().Message;
+        /// <summary>There won't be a picture.</summary>
+        public bool Failed => !_hasImage && Error is not null;
+
         public string Describe()
         {
-            if ((_source.Error ?? _opening.Exception?.GetBaseException().Message) is { } error) return error;
+            if (Error is { } error) return error;
             return _hasImage ? $"{_source.Name} {_source.Width}x{_source.Height}" : $"{_source.Name}: opening…";
         }
 

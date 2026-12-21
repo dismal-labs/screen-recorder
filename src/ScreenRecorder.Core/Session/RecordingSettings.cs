@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using ScreenRecorder.Core.Audio;
 using ScreenRecorder.Core.Timing;
+using ScreenRecorder.Core.Transcription;
 
 namespace ScreenRecorder.Core.Session;
 
@@ -97,11 +98,13 @@ public sealed class RecordingSettings
     public List<CameraSettings> Cameras { get; set; } = [];
     public AudioSettings Audio { get; set; } = new();
     public MouseSettings Mouse { get; set; } = new();
+    public TranscriptionSettings Transcription { get; set; } = new();
     public TimecodeSettings Timecode { get; set; } = new();
     public bool ExcludeRecorderWindowFromCapture { get; set; } = true;
     public bool WriteOtioTimeline { get; set; } = true;
     /// <summary>Layout last shown in the preview (<see cref="Layout.LayoutPreset.Id"/>). Doesn't affect recordings.</summary>
     public string PreviewLayout { get; set; } = Layout.LayoutPreset.Default.Id;
+    public bool PreviewMirrored { get; set; }
     public CameraOverlaySettings CameraOverlay { get; set; } = new();
 
     public static readonly JsonSerializerOptions JsonOptions = new()
@@ -155,6 +158,11 @@ public sealed class RecordingSettings
         // The mouse track is relative to the screen video, so on its own it doesn't count as a track.
         if (!Screen.Enabled && Cameras.Count == 0 && Audio.Devices.Count == 0)
             errors.Add("Nothing selected to record.");
+        // Without a device to listen to there's just no transcript; that doesn't stop a recording.
+        if (Audio.Devices.Any(d => Transcription.Includes(d.Loopback)) && !File.Exists(Transcription.ModelPath()))
+            errors.Add(Transcription.Model == WhisperModel.CustomId
+                ? "The transcript's model file was not found. Choose another under Transcript."
+                : $"The transcript's speech model '{WhisperModel.ById(Transcription.Model).Name}' isn't downloaded yet. Download it under Transcript.");
         if (!ffmpegAvailable)
         {
             if (Screen.Enabled && Video.EncoderPreset.ById(Screen.EncoderPreset) is { RequiresFfmpeg: true } sp)

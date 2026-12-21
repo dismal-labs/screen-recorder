@@ -28,5 +28,16 @@
   <ItemGroup>
     <ProjectReference Include="..\ScreenRecorder.UI\ScreenRecorder.UI.csproj" />
   </ItemGroup>
+  <!-- The speech recognition packages carry their native libraries for every OS: publish only the ones for this one. -->
+  <Target Name="TrimSpeechRuntimes" AfterTargets="ComputeResolvedFilesToPublishList" Condition="'$(RuntimeIdentifier)' != ''">
+    <PropertyGroup>
+      <_SpeechRid>$(RuntimeIdentifier.Replace('osx-', 'macos-'))</_SpeechRid>
+    </PropertyGroup>
+    <ItemGroup>
+      <_SpeechNative Include="@(ResolvedFileToPublish)" Condition="$([System.String]::Copy('%(ResolvedFileToPublish.RelativePath)').Replace('\', '/').StartsWith('runtimes/'))" />
+      <ResolvedFileToPublish Remove="@(_SpeechNative)" Condition="!$([System.String]::Copy('%(_SpeechNative.RelativePath)').Replace('\', '/').Contains('/$(_SpeechRid)/'))" />
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="'%(Filename)%(Extension)' == 'ggml-metal.metal' And !$(RuntimeIdentifier.StartsWith('osx-'))" />
+    </ItemGroup>
+  </Target>
   <Import Project="..\PlatformBackends.props" />
 </Project>

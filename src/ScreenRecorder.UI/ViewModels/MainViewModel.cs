@@ -1,5 +1,7 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using System.Collections.ObjectModel;
+using ScreenRecorder.Core.Layout;
 using ScreenRecorder.Core.Overlay;
 using ScreenRecorder.Core.Session;
 using ScreenRecorder.Recording;
@@ -22,12 +24,16 @@ public sealed partial class MainViewModel : ObservableObject
     private readonly Action<Action> _post;
     private bool _overviewQueued;
     private LayoutPreviewViewModel? _preview;
+    /// <summary>The preview shows the recording's own pictures, or waits for them.</summary>
+    private bool _previewLent;
+    private ScreenTarget? _recordedTarget;
     private bool _closing, _closed;
 
     public OverviewViewModel Overview { get; }
     public ScreenViewModel Screen { get; }
     public CamerasViewModel Cameras { get; }
     public AudioViewModel Audio { get; }
+    public TranscriptViewModel Transcript { get; }
     public MouseViewModel Mouse { get; }
     public TimecodeViewModel Timecode { get; }
     public OutputViewModel Output { get; }
@@ -40,15 +46,35 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty] public partial DialogViewModel? Dialog { get; set; }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsIdle), nameof(IsRecording), nameof(IsBusy), nameof(RecordButtonText))]
+    [NotifyPropertyChangedFor(nameof(IsIdle), nameof(IsRecording), nameof(IsBusy), nameof(IsFinishing), nameof(OffersPreview), nameof(RecordButtonText))]
     [NotifyCanExecuteChangedFor(nameof(StartStopCommand), nameof(RenderOverlayCommand), nameof(PreviewCommand))]
     public partial RecorderState State { get; set; }
 
     [ObservableProperty] public partial string StatusText { get; set; } = "Ready";
     [ObservableProperty] public partial string Clock { get; set; } = "00:00:00";
     [ObservableProperty] public partial string TimecodeText { get; set; } = "";
+    /// <summary>The newest words of the transcript.</summary>
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(HasCaption))] public partial string? Caption { get; set; }
+    public bool HasCaption => !string.IsNullOrEmpty(Caption);
+
+    /// <summary>Only the transcript is still being finished, which can take a while and may be cut short.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(RecordButtonText))]
+    [NotifyCanExecuteChangedFor(nameof(StartStopCommand))]
+    public partial bool CanSkipTranscript { get; set; }
+
     [ObservableProperty] public partial string LiveHeading { get; set; } = "";
     [ObservableProperty] public partial IReadOnlyList<TrackStatus> Tracks { get; set; } = [];
+    /// <summary>One bar per file while <see cref="IsFinishing"/>.</summary>
+    public ObservableCollection<FinishItemViewModel> FinishItems { get; } = [];
+    /// <summary>The log in the recording view. Opens by itself when a track reports a problem.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(LogButtonText))]
+    public partial bool IsLogOpen { get; set; }
+    public string LogButtonText => IsLogOpen ? "Hide log" : "Show log";
+    private readonly HashSet<string> _failedTracks = [];
+    private FinishItemViewModel? _cursorItem;
+    private bool _skipOffered;
     [ObservableProperty] public partial bool HasHotkey { get; set; }
     [ObservableProperty] public partial string? LastFolder { get; set; }
 
@@ -64,11 +90,13 @@ public sealed partial class MainViewModel : ObservableObject
     public bool IsIdle => State == RecorderState.Idle;
     public bool IsRecording => State == RecorderState.Recording;
     public bool IsBusy => State is RecorderState.Starting or RecorderState.Finishing;
+    public bool IsFinishing => State == RecorderState.Finishing;
+    public bool OffersPreview => IsIdle || IsRecording;
     public string RecordButtonText => State switch
     {
         RecorderState.Starting => "Cancel",
         RecorderState.Recording => "Stop recording",
-        RecorderState.Finishing => "Finishing…",
+        RecorderState.Finishing => CanSkipTranscript ? "Skip the rest of the transcript" : "Finishing…",
         _ => "Start recording",
     };
 
@@ -82,16 +110,18 @@ public sealed partial class MainViewModel : ObservableObject
         Screen = new ScreenViewModel(backend, shell, Catalog, Log);
         Cameras = new CamerasViewModel(backend, Catalog, Log);
         Audio = new AudioViewModel(backend, Log);
+        Transcript = new TranscriptViewModel(shell, Log);
         Mouse = new MouseViewModel(Catalog);
         Timecode = new TimecodeViewModel();
         Output = new OutputViewModel(backend, shell, Ffmpeg);
-        IReadOnlyList<PageViewModel> setup = [Screen, Cameras, Audio, Mouse, Timecode, Output];
+        IReadOnlyList<PageViewModel> setup = [Screen, Cameras, Audio, Transcript, Mouse, Timecode, Output];
         Overview = new OverviewViewModel(setup, p => Page = p);
         Pages = [Overview, .. setup, Activity];
         Page = Overview;
         _post = post;
         foreach (var p in setup) p.PropertyChanged += (_, _) => QueueOverview();
         Ffmpeg.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(FfmpegViewModel.IsInstalled)) QueueOverview(); };
+        Audio.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(PageViewModel.Summary)) Transcript.SetDevices(Audio.HasMicrophone, Audio.HasSystemAudio); };
     }
 
     private void Log(string message) => Activity.Log(message);
@@ -178,7 +208,7 @@ public sealed partial class MainViewModel : ObservableObject
     private void CollectSettings()
     {
         foreach (var p in Pages) p.Save(_settings);
-        if (_preview is not null) _settings.PreviewLayout = _preview.Selected.Layout.Id;
+        KeepPreviewChoices();
     }
 
     // ───────────────────────── dialogs ─────────────────────────
@@ -207,7 +237,7 @@ public sealed partial class MainViewModel : ObservableObject
 
     // ───────────────────────── layout preview ─────────────────────────
 
-    private bool CanPreview => IsIdle && !IsOpeningPreview;
+    private bool CanPreview => OffersPreview && !IsOpeningPreview;
 
     /// <summary>Opens the live layout viewer with the current choices (again: reopens it with the new choices).</summary>
     [RelayCommand(CanExecute = nameof(CanPreview))]
@@ -221,6 +251,14 @@ public sealed partial class MainViewModel : ObservableObject
         IsOpeningPreview = true;
         try
         {
+            if (_session is { } session)
+            {
+                await ClosePreviewAsync();
+                if (_session != session || !IsRecording) return; // stopped meanwhile
+                _previewLent = true;
+                OpenPreview(session.CreatePreviewInputs());
+                return;
+            }
             await _ready;
             CollectSettings();
             ScreenTarget? target;
@@ -238,9 +276,7 @@ public sealed partial class MainViewModel : ObservableObject
             }
             await ClosePreviewAsync();
             if (_closed) return;
-            var inputs = _backend.CreatePreviewInputs(target, _settings, Ffmpeg.Path, Log);
-            _preview = new LayoutPreviewViewModel(inputs, _settings.Cameras.Select(c => c.DeviceName).ToList(), _settings.PreviewLayout, Log, _post);
-            _shell.ShowPreview(_preview);
+            OpenPreview(_backend.CreatePreviewInputs(target, _settings, Ffmpeg.Path, Log));
         }
         catch (Exception ex)
         {
@@ -251,11 +287,48 @@ public sealed partial class MainViewModel : ObservableObject
         finally { IsOpeningPreview = false; }
     }
 
+    private List<string> CameraNames => _settings.Cameras.Select(c => c.DeviceName).ToList();
+
+    private void OpenPreview(IPreviewInputs inputs)
+    {
+        _preview = new LayoutPreviewViewModel(inputs, CameraNames, _settings.PreviewLayout, Log, _post) { Mirrored = _settings.PreviewMirrored };
+        _shell.ShowPreview(_preview);
+    }
+
+    private void KeepPreviewChoices()
+    {
+        if (_preview is null) return;
+        _settings.PreviewLayout = _preview.Selected.Layout.Id;
+        _settings.PreviewMirrored = _preview.Mirrored;
+    }
+
+    /// <summary>Frees the devices for a recording. An open viewer stays, and gets the recording's pictures later.</summary>
+    private Task LendPreviewDevicesAsync()
+    {
+        if (_preview is not { IsClosed: false } preview) return ClosePreviewAsync();
+        _previewLent = true;
+        return preview.LendDevicesAsync();
+    }
+
+    /// <summary>Lets the viewer open the devices itself again, once the recording has released them.</summary>
+    private void ReturnPreviewDevices()
+    {
+        if (!_previewLent) return;
+        _previewLent = false;
+        if (_closing || _preview is not { IsClosed: false } preview) return;
+        try { preview.Use(_backend.CreatePreviewInputs(_recordedTarget, _settings, Ffmpeg.Path, Log), CameraNames); }
+        catch (Exception ex)
+        {
+            Log("The preview could not go on: " + ex.Message);
+            preview.Close();
+        }
+    }
+
     /// <summary>Closes the viewer and waits until its cameras and microphones are free again.</summary>
     private async Task ClosePreviewAsync()
     {
         if (_preview is not { } preview) return;
-        _settings.PreviewLayout = preview.Selected.Layout.Id;
+        KeepPreviewChoices();
         preview.Close();
         await preview.Released; // also covers a viewer the user closed a moment ago
         if (_preview == preview) _preview = null;
@@ -266,10 +339,10 @@ public sealed partial class MainViewModel : ObservableObject
     /// <summary>The global hotkey: same as the button, and like it ignored while a dialog is open.</summary>
     public void OnHotkey()
     {
-        if (Dialog is null && State != RecorderState.Starting && StartStopCommand.CanExecute(null)) StartStopCommand.Execute(null);
+        if (Dialog is null && State is RecorderState.Idle or RecorderState.Recording && StartStopCommand.CanExecute(null)) StartStopCommand.Execute(null);
     }
 
-    private bool CanStartStop => State != RecorderState.Finishing && !IsOpeningPreview;
+    private bool CanStartStop => (State != RecorderState.Finishing || CanSkipTranscript) && !IsOpeningPreview;
 
     // Concurrent, since pressing it while a start is still waiting (say, for a system picker) cancels that start.
     [RelayCommand(CanExecute = nameof(CanStartStop), AllowConcurrentExecutions = true)]
@@ -279,6 +352,10 @@ public sealed partial class MainViewModel : ObservableObject
         {
             case RecorderState.Idle: return StartAsync();
             case RecorderState.Recording: return StopAsync();
+            case RecorderState.Finishing:
+                CanSkipTranscript = false;
+                _session?.SkipTranscript();
+                return Task.CompletedTask;
             default:
                 _startCts?.Cancel();
                 LiveHeading = "Cancelling…";
@@ -292,6 +369,9 @@ public sealed partial class MainViewModel : ObservableObject
         Clock = "00:00:00";
         TimecodeText = "";
         Tracks = [];
+        IsLogOpen = false;
+        _failedTracks.Clear();
+        Caption = null;
         LiveHeading = "Getting ready…";
         using var cts = _startCts = new CancellationTokenSource();
         try
@@ -318,12 +398,14 @@ public sealed partial class MainViewModel : ObservableObject
                 }
             }
 
-            await ClosePreviewAsync().WaitAsync(cts.Token);
+            _recordedTarget = target;
+            await LendPreviewDevicesAsync().WaitAsync(cts.Token);
             _session = _backend.CreateSession(_settings, target, Ffmpeg.Path, Log);
             Log($"Starting session in {_session.Folder}");
             await _session.StartAsync(cts.Token);
             cts.Token.ThrowIfCancellationRequested();
             State = RecorderState.Recording;
+            if (_previewLent) _preview!.Use(_session.CreatePreviewInputs(), CameraNames);
             UpdateLive();
             Log("Recording.");
         }
@@ -332,6 +414,7 @@ public sealed partial class MainViewModel : ObservableObject
             _session?.Dispose();
             _session = null;
             State = RecorderState.Idle;
+            ReturnPreviewDevices();
             if (cts.IsCancellationRequested)
             {
                 StatusText = "Recording cancelled";
@@ -351,14 +434,24 @@ public sealed partial class MainViewModel : ObservableObject
     private async Task StopAsync()
     {
         if (_session is not { } session || State != RecorderState.Recording) return;
+        FinishItems.Clear();
+        _cursorItem = null;
+        _skipOffered = false;
+        LiveHeading = "Finishing…";
         State = RecorderState.Finishing;
-        LiveHeading = "Stopping…";
         try
         {
-            var manifest = await session.StopAsync(new Progress<string>(m => { if (State == RecorderState.Finishing) LiveHeading = m; }));
+            var stopping = session.StopAsync();
+            UpdateLive();
+            if (WillRenderCursor) FinishItems.Add(_cursorItem = new FinishItemViewModel("cursor", "Cursor video") { Text = "Waiting for the recording" });
+            var manifest = await stopping;
+            CanSkipTranscript = false;
+            UpdateLive();
+            session.Dispose(); // rendering the cursor video can take a while
+            ReturnPreviewDevices();
             Log($"Saved {manifest.Tracks.Count} tracks, {manifest.DurationSeconds:0.00} s, start TC {manifest.Timecode.MasterStart} → {session.Folder}");
             foreach (var t in manifest.Tracks)
-                Log($"   {t.Kind,-5} {t.File}  {(t.Frames is { } f ? $"{f} frames" : t.SampleFrames is { } sf ? $"{sf} samples" : t.Rows is { } r ? $"{r} rows" : "")}  TC {t.StartTimecode}{(t.Error is null ? "" : "  ERROR: " + t.Error)}");
+                Log($"   {t.Kind,-5} {t.File}  {(t.Frames is { } f ? $"{f} frames" : t.SampleFrames is { } sf ? $"{sf} samples" : t.Rows is { } r ? $"{r} {(t.Kind == "transcript" ? "captions" : "rows")}" : "")}  TC {t.StartTimecode}{(t.Error is null ? "" : "  ERROR: " + t.Error)}");
             foreach (var w in manifest.Warnings) Log("   ⚠ " + w);
             var problems = manifest.Warnings.Count + manifest.Tracks.Count(t => t.Error is not null);
             LastFolder = session.Folder;
@@ -370,7 +463,7 @@ public sealed partial class MainViewModel : ObservableObject
                     Log("Cursor is burned into the video, so the cursor video wasn't rendered (it would show a second cursor). Use 'Render for an older recording' on the Mouse page if you want it anyway.");
                 else
                 {
-                    LiveHeading = "Rendering cursor video…";
+                    LiveHeading = "Rendering the cursor video…";
                     await RenderAsync(session.Folder);
                 }
             }
@@ -379,9 +472,11 @@ public sealed partial class MainViewModel : ObservableObject
         {
             Log("Stop failed: " + ex);
             StatusText = "The recording may be incomplete (see Activity)";
+            CanSkipTranscript = false;
             session.Dispose();
             _session = null;
             State = RecorderState.Idle;
+            ReturnPreviewDevices();
             await ShowAsync(new DialogViewModel("Error while stopping", ex.Message));
         }
         finally
@@ -415,8 +510,7 @@ public sealed partial class MainViewModel : ObservableObject
             var progress = new Progress<double>(p =>
             {
                 if (!IsRenderingOverlay) return;
-                var text = $"Rendering cursor video… {p:P0}";
-                if (State == RecorderState.Finishing) LiveHeading = text; else if (IsIdle) StatusText = text;
+                if (IsFinishing) _cursorItem?.Render(p); else if (IsIdle) StatusText = $"Rendering cursor video… {p:P0}";
             });
             var codec = CursorOverlayExporter.EffectiveCodec(_settings.Mouse.OverlayCodec, Ffmpeg.IsInstalled);
             if (codec != _settings.Mouse.OverlayCodec) Log("ffmpeg isn't installed: writing the cursor video as PNG-in-MOV (built in).");
@@ -437,9 +531,17 @@ public sealed partial class MainViewModel : ObservableObject
     /// <summary>Polled by the window while a session is running.</summary>
     public void UpdateLive()
     {
-        if (_session is null || State is not (RecorderState.Starting or RecorderState.Recording)) return;
+        if (_session is null || IsIdle) return;
         var s = _session.Status();
         Tracks = s.Tracks;
+        // Once per track, so that it stays closed if the user closes it.
+        foreach (var t in s.Tracks.Where(t => t.Error is not null))
+            if (_failedTracks.Add(t.Id)) IsLogOpen = true;
+        if (IsFinishing)
+        {
+            UpdateFinishing(s);
+            return;
+        }
         LiveHeading = s.Phase switch
         {
             _ when _startCts?.IsCancellationRequested == true => LiveHeading,
@@ -450,7 +552,33 @@ public sealed partial class MainViewModel : ObservableObject
         if (s.Phase != RecordingPhase.Recording) return;
         Clock = s.Elapsed.TotalHours >= 100 ? s.Elapsed.ToString(@"d\.hh\:mm\:ss") : $"{(int)s.Elapsed.TotalHours:00}:{s.Elapsed:mm\\:ss}";
         TimecodeText = s.Timecode ?? "";
+        Caption = s.Caption;
     }
+
+    private bool WillRenderCursor => _settings.Mouse is { Enabled: true, RenderOverlay: true } && _settings.Screen is { Enabled: true, CaptureCursor: false };
+
+    // The items are kept and updated, not replaced, so that the bars can animate.
+    private void UpdateFinishing(RecordingStatus s)
+    {
+        var at = 0;
+        foreach (var t in s.Tracks.Where(t => t.Finish is not null))
+        {
+            if (at == FinishItems.Count || FinishItems[at].Id != t.Id) FinishItems.Insert(at, new FinishItemViewModel(t.Id, t.Kind == TrackKind.Transcript ? $"Transcript: {t.Name}" : t.Name));
+            FinishItems[at++].Update(t);
+        }
+        if (IsRenderingOverlay) return;
+        if (_session!.IsFinishingTranscript)
+        {
+            LiveHeading = "Finishing the transcript…";
+            ReturnPreviewDevices(); // already released, and this can take a while
+            if (!_skipOffered) CanSkipTranscript = _skipOffered = true; // once: not again after skipping
+            return;
+        }
+        LiveHeading = $"Finishing… {FinishItems.Take(at).Count(i => i.IsDone)} of {at} files done";
+    }
+
+    [RelayCommand]
+    private void ToggleLog() => IsLogOpen = !IsLogOpen;
 
     [RelayCommand]
     private void OpenLastFolder()
@@ -476,6 +604,7 @@ public sealed partial class MainViewModel : ObservableObject
         {
             _closed = true;
             Ffmpeg.CancelDownload();
+            Transcript.CancelDownload();
             CollectSettings();
             SaveSettings();
             _preview?.Close();
