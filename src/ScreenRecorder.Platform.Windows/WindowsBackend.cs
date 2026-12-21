@@ -22,6 +22,7 @@ public sealed class WindowsBackend : IPlatformBackend
     public PlatformCapabilities Capabilities { get; } = new()
     {
         CaptureBorderOption = true,
+        RawCameras = true,
         KeepAliveLoopbackOption = true,
         AudioApi = "WASAPI",
         ClockSource = "QueryPerformanceCounter",
@@ -51,6 +52,8 @@ public sealed class WindowsBackend : IPlatformBackend
 
     public ICameraSource OpenCamera(CameraRequest r) =>
         new MfCameraFrameSource(r.Name, r.Id, r.Width, r.Height, r.Rate, r.ModeKey, r.Log);
+
+    public IRawCamera? OpenRawCamera(CameraRequest r) => new MfRawCamera(r);
 
     public IAudioCapture OpenAudio(AudioRequest request) => new WasapiAudioCapture(request);
     public IMouseSource CreateMouseSource(IScreenSource screen) => new LowLevelMouseSource();

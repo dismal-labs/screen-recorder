@@ -2,6 +2,10 @@
 
 Versions follow [semantic versioning](https://semver.org). The number comes from the git tag (`v0.3.0`).
 
+## Unreleased
+
+- Cameras above 4K at 30 fps (Windows, uncompressed modes) record real 4K60: they are stored raw while recording and encoded when you stop. This needs about 60 GB of free space per minute until then, and a fast SSD. An interrupted recording can be encoded later from the *Cameras* page.
+
 ## 0.4.0
 
 - Live transcript: speech is transcribed while recording by a Whisper model of your choice that runs on this computer, and saved as subtitles for a track in DaVinci Resolve plus a plain text script.

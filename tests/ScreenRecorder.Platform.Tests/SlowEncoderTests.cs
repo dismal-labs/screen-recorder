@@ -46,9 +46,9 @@ public class SlowEncoderTests
         var preset = EncoderPreset.All.First(p => p.Backend == EncoderBackend.Native);
         var track = new VideoTrackRecorder("camera-1", new Camera(stopAfter), clock,
             new RawVideoEncodeJob(W, H, FrameRate.Fps60, preset, default, default, "t", "t.mov"), backend, null, _ => { });
-        track.StartEncoder();
+        track.Start();
         clock.SetOrigin(clock.Clock.Now, DateTime.UtcNow);
-        track.StartPacer();
+        track.Run();
         Thread.Sleep(TimeSpan.FromSeconds(seconds));
         clock.SetStop(clock.Clock.Now);
         track.Finish(TimeSpan.FromSeconds(60));

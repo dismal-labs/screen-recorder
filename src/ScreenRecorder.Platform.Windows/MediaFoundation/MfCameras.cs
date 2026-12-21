@@ -51,6 +51,27 @@ public static class MfCameras
         return new CameraMode(CameraModes.SubtypeName(data1), (int)w, (int)h, (int)num, (int)Math.Max(1, den));
     }
 
+    /// <summary>Switches the reader to the chosen mode, or the best one for the size and rate. Null if the driver lists none.</summary>
+    internal static CameraMode? SelectNativeMode(IMFSourceReader reader, int width, int height, FrameRate rate, string? modeKey)
+    {
+        var natives = new List<(CameraMode Mode, int Index)>();
+        for (int i = 0; ; i++)
+        {
+            IMFMediaType t;
+            try { t = reader.GetNativeMediaType(SourceReaderIndex.FirstVideoStream, i); }
+            catch (SharpGenException) { break; }
+            using (t)
+                if (ToMode(t) is { } m) natives.Add((m, i));
+        }
+        var modes = natives.Select(n => n.Mode).ToList();
+        var chosen = CameraModes.ByKey(modes, modeKey) ?? CameraModes.Best(modes, width, height, rate);
+        if (chosen is null) return null;
+        int index = natives.First(n => n.Mode == chosen).Index;
+        using var native = reader.GetNativeMediaType(SourceReaderIndex.FirstVideoStream, index);
+        reader.SetCurrentMediaType(SourceReaderIndex.FirstVideoStream, native);
+        return chosen;
+    }
+
     /// <summary>Native capture modes (size, frame rate, pixel format) reported by the driver.</summary>
     public static List<CameraMode> ListModes(string symbolicLink)
     {
@@ -137,7 +158,8 @@ public sealed unsafe class MfCameraFrameSource : ICameraSource
                 attrs.Set(SourceReaderAttributeKeys.EnableAdvancedVideoProcessing, 1u).CheckError();
                 reader = MediaFactory.MFCreateSourceReaderFromMediaSource(source, attrs);
             }
-            var mode = SelectNativeMode(reader);
+            var mode = MfCameras.SelectNativeMode(reader, Width, Height, _rate, _modeKey);
+            ModeDescription = mode?.ToString();
 
             using (var rgb = MediaFactory.MFCreateMediaType())
             {
@@ -188,27 +210,6 @@ public sealed unsafe class MfCameraFrameSource : ICameraSource
                 source.Dispose();
             }
         }
-    }
-
-    private CameraMode? SelectNativeMode(IMFSourceReader reader)
-    {
-        var natives = new List<(CameraMode Mode, int Index)>();
-        for (int i = 0; ; i++)
-        {
-            IMFMediaType t;
-            try { t = reader.GetNativeMediaType(SourceReaderIndex.FirstVideoStream, i); }
-            catch (SharpGenException) { break; }
-            using (t)
-                if (MfCameras.ToMode(t) is { } m) natives.Add((m, i));
-        }
-        var modes = natives.Select(n => n.Mode).ToList();
-        var chosen = CameraModes.ByKey(modes, _modeKey) ?? CameraModes.Best(modes, Width, Height, _rate);
-        if (chosen is null) return null;
-        int index = natives.First(n => n.Mode == chosen).Index;
-        using var native = reader.GetNativeMediaType(SourceReaderIndex.FirstVideoStream, index);
-        reader.SetCurrentMediaType(SourceReaderIndex.FirstVideoStream, native);
-        ModeDescription = chosen.ToString();
-        return chosen;
     }
 
     private void ReadLoop(IMFSourceReader reader, int srcW, int srcH, int defaultStride)

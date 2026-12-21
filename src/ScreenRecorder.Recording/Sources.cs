@@ -1,4 +1,5 @@
 using ScreenRecorder.Core.Mouse;
+using ScreenRecorder.Core.Video;
 
 namespace ScreenRecorder.Recording;
 
@@ -42,6 +43,21 @@ public interface ICameraSource : IFrameSource
 {
     /// <summary>The camera mode actually used, for logs and session.json.</summary>
     string? ModeDescription { get; }
+}
+
+/// <summary>A picture in the camera's own format: address of its top row, bytes per row, and arrival on the master clock.</summary>
+public delegate void RawFrameHandler(nint pixels, int pitch, long ticks);
+
+/// <summary>A camera that hands over its uncompressed pictures untouched.</summary>
+public interface IRawCamera : IDisposable
+{
+    /// <summary>Opens the camera; returns once it's open or has failed. The handler runs on the camera's thread and must be quick.</summary>
+    void Start(RawFrameHandler onFrame);
+    /// <summary>Null until it's open, or if this mode isn't uncompressed.</summary>
+    RawVideoFormat? Format { get; }
+    double FramesPerSecond { get; }
+    string? ModeDescription { get; }
+    string? Error { get; }
 }
 
 /// <summary>Interleaved samples and the master-clock time (Stopwatch ticks) of their first frame.</summary>

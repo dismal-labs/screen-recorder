@@ -31,6 +31,7 @@
                 <v:SettingRow Header="Frame rate" Description="Frames per second">
                   <ComboBox Width="130" IsEditable="True" ItemsSource="{x:Static vm:FrameRates.Common}" Text="{Binding FrameRate}" />
                 </v:SettingRow>
+                <TextBlock Name="RawNote" Classes="muted" Margin="16,4,16,8" TextWrapping="Wrap" Text="{Binding RawNote}" IsVisible="{Binding RawNote, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                 <v:SettingRow Header="Encoder" Description="{Binding Encoder.Notes}">
                   <ComboBox Width="340" ItemsSource="{Binding Catalog.Encoders}" SelectedItem="{Binding Encoder}" ItemTemplate="{StaticResource CodecTemplate}" SelectionBoxItemTemplate="{StaticResource CodecShortTemplate}" />
                 </v:SettingRow>
@@ -40,5 +41,10 @@
         </DataTemplate>
       </ItemsControl.ItemTemplate>
     </ItemsControl>
+    <Border Classes="group" IsVisible="{Binding HasRawCameras}">
+      <v:SettingRow Header="Encode a leftover raw recording" Description="For a 4K camera recording that was interrupted before it was encoded">
+        <Button Content="Choose recording…" Command="{Binding $parent[v:MainWindow].ViewModel.EncodeRawCommand}" />
+      </v:SettingRow>
+    </Border>
   </StackPanel>
 </UserControl>

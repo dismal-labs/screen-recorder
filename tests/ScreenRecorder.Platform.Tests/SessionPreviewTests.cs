@@ -110,20 +110,20 @@ public sealed class SessionPreviewTests : IDisposable
     [Fact]
     public void A_closed_tap_takes_nothing_and_an_open_one_only_what_is_asked_for()
     {
-        var tap = new FrameTap(2);
-        var to = new byte[2];
-        tap.Offer([1, 1]);
+        var tap = new FrameTap(1, 1);
+        var to = new byte[4];
+        tap.Offer([1, 1, 1, 1]);
         Assert.False(tap.TryCopyLatest(to));
         tap.Open();
-        tap.Offer([2, 2, 9]);
-        tap.Offer([3, 3]); // nobody has read the first one yet
+        tap.Offer([2, 2, 2, 2, 9]);
+        tap.Offer([3, 3, 3, 3]); // nobody has read the first one yet
         Assert.True(tap.TryCopyLatest(to));
-        Assert.Equal([2, 2], to);
-        tap.Offer([4, 4]);
+        Assert.Equal([2, 2, 2, 2], to);
+        tap.Offer([4, 4, 4, 4]);
         Assert.True(tap.TryCopyLatest(to));
-        Assert.Equal([4, 4], to);
+        Assert.Equal([4, 4, 4, 4], to);
         tap.Close();
-        tap.Offer([5, 5]);
+        tap.Offer([5, 5, 5, 5]);
         Assert.False(tap.TryCopyLatest(to));
     }
 }

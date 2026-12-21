@@ -11,7 +11,7 @@ namespace ScreenRecorder.Recording;
 /// pictures and finishes later, but the timing holds. The track ends exactly at the session stop time. The encoder is an
 /// <see cref="IVideoFrameSink"/>: built in (the OS's H.264/HEVC encoder, PNG) or an ffmpeg process.
 /// </summary>
-public sealed class VideoTrackRecorder : IDisposable
+public sealed class VideoTrackRecorder : IVideoTrack
 {
     private readonly IFrameSource _source;
     private readonly SessionClock _clock;
@@ -30,6 +30,9 @@ public sealed class VideoTrackRecorder : IDisposable
     public FrameRate Rate => _job.Rate;
     public RawVideoEncodeJob Job => _job;
     public IFrameSource Source => _source;
+    public bool HasFrame => _source.HasFrame;
+    public string? SourceError => _source.Error;
+    public string? ModeDescription => (_source as ICameraSource)?.ModeDescription;
     /// <summary>For a preview that's open during the recording.</summary>
     public FrameTap Tap { get; }
     public long FramesWritten { get; private set; }
@@ -64,14 +67,17 @@ public sealed class VideoTrackRecorder : IDisposable
         _source = source;
         _clock = clock;
         _job = job;
-        Tap = new FrameTap(job.Width * job.Height * 4);
+        Tap = new FrameTap(job.Width, job.Height);
         _platform = platform;
         _ffmpeg = ffmpeg;
         _log = log;
     }
 
+    public IVideoTrack WithJob(RawVideoEncodeJob job) => new VideoTrackRecorder(Id, _source, _clock, job, _platform, _ffmpeg, _log);
+    public void CloseSource() => _source.Dispose();
+
     /// <summary>Creates and opens the encoder. Throws if it can't be used (e.g. no encoder for this size).</summary>
-    public void StartEncoder()
+    public void Start()
     {
         _sink = VideoSinks.Create(_job, _platform, _ffmpeg, _log);
         try { _sink.Start(); }
@@ -84,13 +90,13 @@ public sealed class VideoTrackRecorder : IDisposable
         _log($"[{Id}] encoder: {_sink.Description} → {Path.GetFileName(_job.OutputPath)}");
     }
 
-    public void StartPacer()
+    public void Run()
     {
-        _thread = new Thread(Run) { IsBackground = true, Name = $"Video pacer {Id}", Priority = ThreadPriority.Highest };
+        _thread = new Thread(Pace) { IsBackground = true, Name = $"Video pacer {Id}", Priority = ThreadPriority.Highest };
         _thread.Start();
     }
 
-    private void Run()
+    private void Pace()
     {
         var freq = _clock.Frequency;
         var rate = _job.Rate;

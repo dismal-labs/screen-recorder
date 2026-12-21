@@ -29,10 +29,16 @@ public sealed partial class CameraViewModel : ObservableObject
     [ObservableProperty] public partial IReadOnlyList<CameraModeOption> Modes { get; set; } = [CameraModeOption.Auto];
     [ObservableProperty] public partial CameraModeOption? Mode { get; set; } = CameraModeOption.Auto;
     [ObservableProperty] public partial string ModeStatus { get; set; } = "";
-    [ObservableProperty] public partial int Width { get; set; }
-    [ObservableProperty] public partial int Height { get; set; }
-    [ObservableProperty] public partial string? FrameRate { get; set; }
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(RawNote))] public partial int Width { get; set; }
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(RawNote))] public partial int Height { get; set; }
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(RawNote))] public partial string? FrameRate { get; set; }
     [ObservableProperty] public partial EncoderOption? Encoder { get; set; }
+
+    /// <summary>What to expect from a format that is stored raw first; null for the others.</summary>
+    public string? RawNote =>
+        _backend.Capabilities.RawCameras && Core.Timing.FrameRate.TryParse(FrameRate, out var rate) && RawVideoFormat.NeededFor(Width, Height, rate.Value)
+            ? $"At this size the camera is stored uncompressed while recording and encoded when you stop, which can take longer than the recording. It needs about {RawVideoFormat.BytesPerSecond(Width, Height, rate.Value) * 60 / 1e9:0} GB of free disk space per minute until then, and a fast SSD."
+            : null;
 
     public CameraViewModel(CameraDevice device, CameraSettings settings, bool enabled, EncoderCatalog catalog, IPlatformBackend backend, Action<string> log)
     {
@@ -97,6 +103,8 @@ public sealed partial class CameraViewModel : ObservableObject
 public sealed partial class CamerasViewModel(IPlatformBackend backend, EncoderCatalog catalog, Action<string> log) : PageViewModel("Cameras", "IconCamera")
 {
     private List<CameraSettings> _saved = [];
+
+    public bool HasRawCameras => backend.Capabilities.RawCameras;
 
     [ObservableProperty] public partial IReadOnlyList<CameraViewModel> Cameras { get; set; } = [];
     [ObservableProperty] public partial string Status { get; set; } = "Looking for cameras…";
