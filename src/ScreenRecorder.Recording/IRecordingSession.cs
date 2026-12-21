@@ -15,6 +15,11 @@ public interface IRecordingSession : IDisposable
     void SkipTranscript() { }
     /// <summary>A snapshot for the UI; cheap enough to poll several times a second.</summary>
     RecordingStatus Status();
+    /// <summary>
+    /// The pictures and microphone levels being recorded, for a layout preview, without opening any device again.
+    /// Call it after <see cref="StartAsync"/> has returned, and use one at a time.
+    /// </summary>
+    Core.Layout.IPreviewInputs CreatePreviewInputs();
 }
 
 public enum RecordingPhase { Arming, Countdown, Recording, Stopping }

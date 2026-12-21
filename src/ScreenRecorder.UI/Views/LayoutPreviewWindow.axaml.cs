@@ -1,7 +1,9 @@
+using System.ComponentModel;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Media;
 using Avalonia.VisualTree;
 using ScreenRecorder.Recording;
 using ScreenRecorder.UI.ViewModels;
@@ -10,7 +12,8 @@ namespace ScreenRecorder.UI.Views;
 
 /// <summary>
 /// Live viewer for the ready-made layouts: the selected one large, all of them as live tiles below.
-/// Click a tile, use the arrow keys or press 1-7 to switch; F11 toggles full screen, Esc closes.
+/// Click a tile, use the arrow keys or press 1-7 to switch; M mirrors, F11 toggles full screen, Esc closes.
+/// Full screen shows nothing but the picture, so it can go on a prompter.
 /// </summary>
 public sealed partial class LayoutPreviewWindow : Window
 {
@@ -24,6 +27,8 @@ public sealed partial class LayoutPreviewWindow : Window
         InitializeComponent();
         vm.FrameReady += OnFrame;
         vm.Closed += Close;
+        vm.PropertyChanged += OnViewModelChanged;
+        UpdateMirror();
         View.SizeChanged += (_, _) => UpdateSizes();
         Strip.SizeChanged += (_, _) => UpdateSizes();
         ScalingChanged += (_, _) => UpdateSizes();
@@ -44,6 +49,7 @@ public sealed partial class LayoutPreviewWindow : Window
     {
         _vm.FrameReady -= OnFrame;
         _vm.Closed -= Close;
+        _vm.PropertyChanged -= OnViewModelChanged;
         _vm.Close();
         base.OnClosed(e);
     }
@@ -51,15 +57,28 @@ public sealed partial class LayoutPreviewWindow : Window
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
-        if (change.Property == WindowStateProperty && View is not null) UpdateSizes();
+        if (change.Property != WindowStateProperty || View is null) return;
+        // Here rather than in ToggleFullScreen: the window manager can change the state too.
+        var full = WindowState == WindowState.FullScreen;
+        Strip.IsVisible = Footer.IsVisible = !full;
+        Cursor = full ? new Cursor(StandardCursorType.None) : null;
+        UpdateSizes();
     }
+
+    private void OnViewModelChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(LayoutPreviewViewModel.Mirrored)) UpdateMirror();
+    }
+
+    private void UpdateMirror() => View.RenderTransform = _vm.Mirrored ? new ScaleTransform(-1, 1) : null;
 
     private IEnumerable<PictureView> TilePictures => Strip.GetVisualDescendants().OfType<PictureView>();
 
     private void UpdateSizes()
     {
         _vm.ViewSize = WindowState == WindowState.Minimized ? default : View.PixelSize;
-        if (TilePictures.FirstOrDefault() is { } tile) _vm.TileSize = tile.PixelSize;
+        if (!Strip.IsVisible) _vm.TileSize = default; // don't draw what nobody sees
+        else if (TilePictures.FirstOrDefault() is { } tile) _vm.TileSize = tile.PixelSize;
     }
 
     private void OnFrame(bool tilesChanged)
@@ -77,6 +96,7 @@ public sealed partial class LayoutPreviewWindow : Window
         {
             case Key.Left: _vm.Step(-1); break;
             case Key.Right: _vm.Step(1); break;
+            case Key.M: _vm.Mirrored = !_vm.Mirrored; break;
             case Key.F11: ToggleFullScreen(); break;
             case Key.Escape when WindowState == WindowState.FullScreen: ToggleFullScreen(); break;
             case Key.Escape: Close(); break;
@@ -85,6 +105,9 @@ public sealed partial class LayoutPreviewWindow : Window
         }
         e.Handled = true;
     }
+
+    private void OnFullScreenClick(object? sender, RoutedEventArgs e) => ToggleFullScreen();
+    private void OnPictureDoubleTapped(object? sender, TappedEventArgs e) => ToggleFullScreen();
 
     private WindowState _before;
 

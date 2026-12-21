@@ -83,7 +83,7 @@
             <Button Content="Open folder" Command="{Binding OpenLastFolderCommand}" IsVisible="{Binding LastFolder, Converter={x:Static ObjectConverters.IsNotNull}}" />
           </StackPanel>
           <TextBlock Grid.Column="1" Classes="muted" FontSize="12" VerticalAlignment="Center" Text="Ctrl+Alt+R from anywhere" IsVisible="{Binding HasHotkey}" />
-          <Button Grid.Column="2" Content="Preview layouts…" Padding="14,8" VerticalAlignment="Center" Command="{Binding PreviewCommand}" IsVisible="{Binding IsIdle}" />
+          <Button Grid.Column="2" Content="Preview layouts…" Padding="14,8" VerticalAlignment="Center" Command="{Binding PreviewCommand}" IsVisible="{Binding OffersPreview}" />
           <Button Grid.Column="3" Classes="record" Command="{Binding StartStopCommand}" AutomationProperties.Name="{Binding RecordButtonText}">
             <StackPanel Orientation="Horizontal" Spacing="10">
               <Panel Width="12" Height="12" VerticalAlignment="Center">
