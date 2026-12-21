@@ -361,7 +361,7 @@ public sealed class RecordingSession : IRecordingSession
                 };
             }
             if (v.LongestStall > TimeSpan.Zero)
-                m.Warnings.Add(string.Create(CultureInfo.InvariantCulture, $"{v.Id}: the camera stopped delivering pictures for up to {v.LongestStall.TotalSeconds:0.0} s, so the video is frozen there. Check the camera, or use a smaller size or a lower frame rate."));
+                m.Warnings.Add(string.Create(CultureInfo.InvariantCulture, $"{v.Id}: the camera stopped delivering pictures for up to {v.LongestStall.TotalSeconds:0.0} s, so the video is frozen there. Check the camera, or use a smaller size."));
             if (v.EncoderRepeats > v.FramesWritten / 10)
                 m.Warnings.Add($"{v.Id}: the encoder could not keep up, so the video stutters: {v.EncoderRepeats} of {v.FramesWritten} frames repeat an earlier one. Use a smaller size, a lower frame rate or a faster encoder.");
             else if (v.LateFrames > 0)
