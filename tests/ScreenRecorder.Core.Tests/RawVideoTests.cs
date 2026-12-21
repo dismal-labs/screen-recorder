@@ -22,6 +22,17 @@ public sealed unsafe class RawVideoTests : IDisposable
         fixed (byte* p = frame) return w.TryWrite((nint)p, pitch, ticks);
     }
 
+    /// <summary>For tests that need every frame: tries again while the disk catches up.</summary>
+    private static void WriteAll(RawFrameWriter w, IEnumerable<(byte[] Frame, long Ticks)> frames)
+    {
+        foreach (var (frame, ticks) in frames)
+            while (!Write(w, frame, 128, ticks))
+            {
+                Assert.Null(w.Error);
+                Thread.Sleep(1);
+            }
+    }
+
     private static byte[] Solid(RawVideoFormat f, byte y, byte u = 128, byte v = 128)
     {
         var b = new byte[f.FrameBytes];
@@ -85,7 +96,7 @@ public sealed unsafe class RawVideoTests : IDisposable
     [Fact]
     public void Frames_a_crash_left_unwritten_are_skipped()
     {
-        using (var w = Writer(Yuy2)) for (byte i = 0; i < 5; i++) Write(w, Solid(Yuy2, i), 128, i);
+        using (var w = Writer(Yuy2)) WriteAll(w, Enumerable.Range(0, 5).Select(i => (Solid(Yuy2, (byte)i), (long)i)));
         using (var f = File.OpenWrite(Data))
         {
             f.Position = 2L * Yuy2.StoredBytes; // frame 2 never reached the disk
@@ -141,7 +152,7 @@ public sealed unsafe class RawVideoTests : IDisposable
         // A frame lasts 1001 ticks. One picture before the origin, then one for every second frame, and none at the end.
         var grey = Enumerable.Range(0, 4).Select(i => { var b = new byte[64 * 48 * 4]; RawConverter.ToBgra(Yuy2, Solid(Yuy2, (byte)(50 + 20 * i)), b); return b[0]; }).ToList();
         using (var w = Writer(Yuy2))
-            foreach (var (i, ticks) in new[] { (0, 900L), (1, 2900), (2, 4900), (3, 6900) }) Write(w, Solid(Yuy2, (byte)(50 + 20 * i)), 128, ticks);
+            WriteAll(w, new[] { 900L, 2900, 4900, 6900 }.Select((ticks, i) => (Solid(Yuy2, (byte)(50 + 20 * i)), ticks)));
         SaveTake(Yuy2, duration: 10 * 1001);
         Sink? sink = null;
         var r = RawEncoder.Encode(TakeFile, job =>
@@ -160,7 +171,7 @@ public sealed unsafe class RawVideoTests : IDisposable
     [Fact]
     public void An_interrupted_take_is_encoded_up_to_its_last_picture()
     {
-        using (var w = Writer(Yuy2)) for (int i = 0; i < 30; i++) Write(w, Solid(Yuy2, 60), 128, 1000 + i * 1001);
+        using (var w = Writer(Yuy2)) WriteAll(w, Enumerable.Range(0, 30).Select(i => (Solid(Yuy2, 60), 1000L + i * 1001)));
         SaveTake(Yuy2, duration: null);
         Assert.Equal(30, RawEncoder.Encode(TakeFile, job => new Sink(job)).Frames);
     }
@@ -168,7 +179,7 @@ public sealed unsafe class RawVideoTests : IDisposable
     [Fact]
     public void A_failed_encode_keeps_the_raw_files()
     {
-        using (var w = Writer(Yuy2)) Write(w, Solid(Yuy2, 60), 128, 1000);
+        using (var w = Writer(Yuy2)) WriteAll(w, [(Solid(Yuy2, 60), 1000L)]);
         SaveTake(Yuy2, duration: 60_000);
         Assert.Contains("encoder broke", Assert.Throws<InvalidOperationException>(() => RawEncoder.Encode(TakeFile, job => new Sink(job, fail: true))).Message);
         Assert.True(File.Exists(Data) && File.Exists(TakeFile));
