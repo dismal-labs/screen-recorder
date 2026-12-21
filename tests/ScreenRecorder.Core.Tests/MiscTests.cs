@@ -344,7 +344,7 @@ public class SessionTests
         }
         var at = new DateTime(2026, 12, 21, 17, 45, 6);
         Assert.Empty(Media(at).Intersect(Media(at.AddSeconds(1))));
-        Assert.Contains("2026-12-21_17-45-06_camera-1_circle-matte.png", Media(at));
+        Assert.Contains("20261221_174506_camera-1_circle-matte.png", Media(at));
         Assert.Equal("timeline.otio", OtioWriter.FileName(new SessionManifest())); // older takes keep their names
     }
 

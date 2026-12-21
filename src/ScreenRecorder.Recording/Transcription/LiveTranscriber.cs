@@ -143,7 +143,7 @@ public sealed class LiveTranscriber : IDisposable
         Volatile.Write(ref _backlogAtStop, Backlog);
         await _worker.ConfigureAwait(false);
         CloseFiles();
-        try { await File.WriteAllTextAsync(Path.Combine(_folder, TextFileName), Script()).ConfigureAwait(false); }
+        try { await File.WriteAllTextAsync(Path.Combine(_folder, _prefix + TextFileName), Script()).ConfigureAwait(false); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Fail("Writing the transcript failed: " + ex.Message); }
         _saved = true;
     }

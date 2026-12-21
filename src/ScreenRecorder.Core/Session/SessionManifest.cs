@@ -15,7 +15,7 @@ public sealed class SessionManifest
     public string ApplicationVersion { get; set; } = "";
     public string Project { get; set; } = "";
     public string Machine { get; set; } = "";
-    /// <summary>Starts the names of the take's media files; empty in sessions recorded before it existed.</summary>
+    /// <summary>Starts the names of the take's other files; empty in sessions recorded before it existed.</summary>
     public string FilePrefix { get; set; } = "";
     public ClockInfo Clock { get; set; } = new();
     public TimecodeInfo Timecode { get; set; } = new();

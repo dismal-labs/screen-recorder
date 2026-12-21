@@ -4,7 +4,7 @@ Versions follow [semantic versioning](https://semver.org). The number comes from
 
 ## Unreleased
 
-- Fixed: DaVinci Resolve could show an older take in a newly imported timeline, because the files of every take had the same names. Media files and the timeline now start with the take's date and time.
+- Fixed: DaVinci Resolve could show an older take in a newly imported timeline, because the files of every take had the same names. All files except `session.json` now start with the take's date and time, such as `20261221_185515_screen.mov`.
 
 ## 0.4.0
 

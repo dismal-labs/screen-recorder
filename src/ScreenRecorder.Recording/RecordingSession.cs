@@ -230,7 +230,7 @@ public sealed class RecordingSession : IRecordingSession
             _warnings.Add("Mouse track skipped: it is relative to the screen video, which is not being recorded.");
         if (_s.Mouse.Enabled && _screen is not null)
         {
-            var writer = new MouseTrackWriter(new StreamWriter(Path.Combine(Folder, "mouse.csv")), Clock, _screen.Rate,
+            var writer = new MouseTrackWriter(new StreamWriter(Path.Combine(Folder, _prefix + "mouse.csv")), Clock, _screen.Rate,
                 _screen.Job.StartTimecode, _screenSource!.CurrentArea, _screen.Job.Width, _screen.Job.Height);
             _mouse = new MouseRecorder(Clock, _platform.CreateMouseSource(_screenSource!), _s.Mouse.SampleRateHz, _s.Mouse.RecordRawMoves);
             _mouse.Start(writer);
@@ -294,7 +294,7 @@ public sealed class RecordingSession : IRecordingSession
             if (_mouse is not null)
             {
                 _mouse.Stop();
-                try { MouseTrackFile.SortByTime(Path.Combine(Folder, "mouse.csv")); }
+                try { MouseTrackFile.SortByTime(Path.Combine(Folder, _prefix + "mouse.csv")); }
                 catch (Exception ex) { _warnings.Add($"Could not sort mouse track: {ex.Message}"); }
                 _mouseSaved = true;
             }
@@ -469,7 +469,7 @@ public sealed class RecordingSession : IRecordingSession
                 Id = "mouse",
                 Kind = "mouse",
                 Role = "pointer",
-                File = "mouse.csv",
+                File = _prefix + "mouse.csv",
                 Name = "Mouse",
                 StartTimecode = _screen.Job.StartTimecode.ToString(),
                 DurationSeconds = durationSeconds,
