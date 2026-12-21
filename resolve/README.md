@@ -7,6 +7,7 @@ Draws the recorded mouse cursor **inside Resolve**, following your edit. Where a
 | `ScreenRecorderCursor.fuse` | Fusion tool that draws the cursor and smooths cuts | `Fuses\` |
 | `Cursor Overlay.setting` | Edit-page generator wrapping the Fuse | `Templates\Edit\Generators\` |
 | `ScreenRecorder Sync Cursor.py` | Script that maps your edit back to `mouse.csv` | `Scripts\Edit\` |
+| `ScreenRecorder Add Transcript.py` | Script that adds a recording's transcript as a subtitle track | `Scripts\Edit\` |
 
 ## Install
 
@@ -31,6 +32,12 @@ For every frame of the generator, the script finds the screen clip underneath it
 
 * A click shows a ripple only if it happens in a part of the recording you kept. The ripple is drawn where the smoothed cursor is.
 * Where there is no screen clip under the generator, the cursor is hidden.
+
+## Transcript as a subtitle track
+
+For recordings made with *Transcript* on: import `timeline.otio`, then run **Workspace → Scripts → Edit → ScreenRecorder Add Transcript** before you cut anything. It adds one subtitle track per transcribed device and doesn't need the Cursor Overlay.
+
+How Resolve places subtitles added by scripts isn't documented and this script hasn't been tried in Resolve itself yet. It therefore checks where the captions landed, tries other ways if that's wrong, and otherwise removes them and tells you which file to drag in by hand. Without scripting, import `transcript_audio-N_timecode.srt`, right-click it in the Media Pool and choose *Insert Selected Subtitles to Timeline Using Timecode*.
 
 ## Resolve 21.1 Free (no Python scripting inside Resolve)
 

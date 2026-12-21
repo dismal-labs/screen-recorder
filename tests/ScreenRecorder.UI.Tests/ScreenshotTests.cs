@@ -38,6 +38,8 @@ public class ScreenshotTests : UiTest
         Backend.EncoderPresets = EncoderPreset.For(DesktopPlatform.Windows); // the same pictures on every OS
         var settings = new RecordingSettings { OutputFolder = @"C:\Users\demo\Videos\ScreenRecorder", Project = "Demo" };
         settings.Screen.EncoderPreset = "mf-h264";
+        settings.Transcription = new() { Enabled = true, Model = "custom", CustomModelPath = typeof(ScreenshotTests).Assembly.Location };
+        Backend.Session.Caption = "And this is where the timeline comes in: every track starts at the same moment.";
         settings.Audio.Devices = [new() { DeviceId = "out1", Loopback = true }, new() { DeviceId = "in1" }];
         settings.Cameras = [new() { DeviceName = "Logitech BRIO", SymbolicLink = "cam1", Width = 1920, Height = 1080, FrameRate = "30", EncoderPreset = "mf-h264" }];
         await Run(async w =>
@@ -52,6 +54,10 @@ public class ScreenshotTests : UiTest
                 vm.Page = page;
                 await Shoot(w, $"{theme}-{page.Title.ToLowerInvariant()}");
             }
+            vm.Page = vm.Transcript;
+            vm.Transcript.Model = vm.Transcript.Models.Single(m => m.Id == "small");
+            await Shoot(w, $"{theme}-transcript-model");
+            vm.Transcript.Model = vm.Transcript.Models[^1];
             vm.Page = vm.Overview;
             vm.Output.Folder = "";
             await Until(() => vm.Overview.HasProblems);

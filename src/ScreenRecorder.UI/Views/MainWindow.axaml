@@ -7,6 +7,7 @@
     <DataTemplate DataType="vm:ScreenViewModel"><v:ScreenPage /></DataTemplate>
     <DataTemplate DataType="vm:CamerasViewModel"><v:CamerasPage /></DataTemplate>
     <DataTemplate DataType="vm:AudioViewModel"><v:AudioPage /></DataTemplate>
+    <DataTemplate DataType="vm:TranscriptViewModel"><v:TranscriptPage /></DataTemplate>
     <DataTemplate DataType="vm:MouseViewModel"><v:MousePage /></DataTemplate>
     <DataTemplate DataType="vm:TimecodeViewModel"><v:TimecodePage /></DataTemplate>
     <DataTemplate DataType="vm:OutputViewModel"><v:OutputPage /></DataTemplate>
@@ -49,6 +50,7 @@
           <TextBlock Text="{Binding Clock}" FontSize="64" FontFeatures="tnum" FontWeight="Light" AutomationProperties.Name="Elapsed time" />
           <TextBlock Classes="muted" Text="{Binding TimecodeText, StringFormat='Timecode {0}'}" FontFeatures="tnum"
                      Opacity="{Binding TimecodeText, Converter={x:Static v:Converters.VisibleIfText}}" />
+          <TextBlock Text="{Binding Caption}" FontSize="16" Margin="0,8,0,0" TextWrapping="Wrap" MaxLines="2" MinHeight="22" IsVisible="{Binding HasCaption}" AutomationProperties.Name="Latest words of the transcript" />
         </StackPanel>
         <Border Grid.Row="1" Classes="group" IsVisible="{Binding !!Tracks.Count}">
           <ItemsControl ItemsSource="{Binding Tracks}">

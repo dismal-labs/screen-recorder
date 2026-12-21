@@ -137,13 +137,29 @@ public sealed unsafe class MfCameraFrameSource : ICameraSource
                 attrs.Set(SourceReaderAttributeKeys.EnableAdvancedVideoProcessing, 1u).CheckError();
                 reader = MediaFactory.MFCreateSourceReaderFromMediaSource(source, attrs);
             }
-            SelectNativeMode(reader);
+            var mode = SelectNativeMode(reader);
 
             using (var rgb = MediaFactory.MFCreateMediaType())
             {
                 rgb.Set(MediaTypeAttributeKeys.MajorType, MediaTypeGuids.Video).CheckError();
                 rgb.Set(MediaTypeAttributeKeys.Subtype, VideoFormatGuids.Rgb32).CheckError();
-                reader.SetCurrentMediaType(SourceReaderIndex.FirstVideoStream, rgb);
+                // Without a size and rate the reader is free to go back to another native mode (4K was chosen, 1080p came).
+                if (mode is not null)
+                {
+                    MediaFactory.MFSetAttributeSize(rgb, MediaTypeAttributeKeys.FrameSize, (uint)mode.Width, (uint)mode.Height).CheckError();
+                    if (mode.FpsNumerator > 0)
+                        MediaFactory.MFSetAttributeRatio(rgb, MediaTypeAttributeKeys.FrameRate, (uint)mode.FpsNumerator, (uint)mode.FpsDenominator).CheckError();
+                }
+                try { reader.SetCurrentMediaType(SourceReaderIndex.FirstVideoStream, rgb); }
+                catch (SharpGenException ex) when (mode is not null)
+                {
+                    _log($"Camera '{_name}': {mode} was refused ({ex.Message}); letting Windows choose the mode.");
+                    ModeDescription = null;
+                    using var any = MediaFactory.MFCreateMediaType();
+                    any.Set(MediaTypeAttributeKeys.MajorType, MediaTypeGuids.Video).CheckError();
+                    any.Set(MediaTypeAttributeKeys.Subtype, VideoFormatGuids.Rgb32).CheckError();
+                    reader.SetCurrentMediaType(SourceReaderIndex.FirstVideoStream, any);
+                }
             }
             int srcW, srcH, stride;
             using (var cur = reader.GetCurrentMediaType(SourceReaderIndex.FirstVideoStream))
@@ -174,7 +190,7 @@ public sealed unsafe class MfCameraFrameSource : ICameraSource
         }
     }
 
-    private void SelectNativeMode(IMFSourceReader reader)
+    private CameraMode? SelectNativeMode(IMFSourceReader reader)
     {
         var natives = new List<(CameraMode Mode, int Index)>();
         for (int i = 0; ; i++)
@@ -187,11 +203,12 @@ public sealed unsafe class MfCameraFrameSource : ICameraSource
         }
         var modes = natives.Select(n => n.Mode).ToList();
         var chosen = CameraModes.ByKey(modes, _modeKey) ?? CameraModes.Best(modes, Width, Height, _rate);
-        if (chosen is null) return;
+        if (chosen is null) return null;
         int index = natives.First(n => n.Mode == chosen).Index;
         using var native = reader.GetNativeMediaType(SourceReaderIndex.FirstVideoStream, index);
         reader.SetCurrentMediaType(SourceReaderIndex.FirstVideoStream, native);
         ModeDescription = chosen.ToString();
+        return chosen;
     }
 
     private void ReadLoop(IMFSourceReader reader, int srcW, int srcH, int defaultStride)

@@ -87,7 +87,24 @@ internal sealed class FakeSession : IRecordingSession
         if (StartError is not null) throw StartError;
     }
 
-    public Task<SessionManifest> StopAsync(IProgress<string>? progress = null)
+    /// <summary>When set, stopping waits for the transcript until it's skipped.</summary>
+    public TaskCompletionSource? TranscriptGate { get; set; }
+    public bool IsFinishingTranscript { get; private set; }
+    public void SkipTranscript() => TranscriptGate!.SetResult();
+
+    public async Task<SessionManifest> StopAsync(IProgress<string>? progress = null)
+    {
+        if (TranscriptGate is not null)
+        {
+            IsFinishingTranscript = true;
+            HoldsDevices = false;
+            progress?.Report("Finishing the transcript…");
+            await TranscriptGate.Task;
+        }
+        return await StopCoreAsync();
+    }
+
+    private Task<SessionManifest> StopCoreAsync()
     {
         Stops++;
         return StopError is not null ? Task.FromException<SessionManifest>(StopError)
@@ -101,7 +118,8 @@ internal sealed class FakeSession : IRecordingSession
         new("audio-1", TrackKind.Audio, "Speakers (Realtek Audio)", 36208800, 0, null),
         new("audio-2", TrackKind.Audio, "Microphone (Shure MV7)", 36208800, 0, null),
         new("mouse", TrackKind.Mouse, "mouse.csv", 91204, 0, null),
-    ]);
+    ]) { Caption = Caption };
+    public string? Caption { get; set; }
 
     public int Cameras { get; set; }
     public bool HoldsDevices { get; set; }

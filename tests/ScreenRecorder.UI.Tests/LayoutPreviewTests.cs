@@ -175,6 +175,24 @@ public class LayoutPreviewTests : UiTest
     });
 
     [Fact]
+    public Task ItIsLiveAgainWhileTheTranscriptIsFinished() => Run(async w =>
+    {
+        var vm = w.ViewModel;
+        await Open(w);
+        var before = Backend.Preview!;
+        Backend.Session.TranscriptGate = new TaskCompletionSource();
+        vm.StartStopCommand.Execute(null);
+        await Until(() => vm.IsRecording);
+        vm.StartStopCommand.Execute(null);
+        await Until(() => vm.CanSkipTranscript && Backend.Preview != before && !Backend.Preview!.Released);
+        var after = Backend.Preview;
+        vm.StartStopCommand.Execute(null); // skips the rest
+        await Until(() => vm.IsIdle);
+        Assert.Same(after, Backend.Preview); // not opened once more
+        Assert.NotNull(Viewer);
+    });
+
+    [Fact]
     public Task ItGoesOnWhenARecordingFailsToStartOrStop() => Run(async w =>
     {
         var vm = w.ViewModel;
