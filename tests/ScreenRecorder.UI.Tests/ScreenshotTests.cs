@@ -72,6 +72,9 @@ public class ScreenshotTests : UiTest
             await Until(() => Viewer is not null && vm.PreviewCommand.CanExecute(null));
             await Until(() => ((LayoutPreviewViewModel)Viewer!.DataContext!).Status.Contains("640x360"));
             await Shoot(Viewer!, $"{theme}-preview");
+            Viewer!.WindowState = Avalonia.Controls.WindowState.FullScreen;
+            ((LayoutPreviewViewModel)Viewer.DataContext!).Mirrored = true;
+            await Shoot(Viewer, $"{theme}-preview-fullscreen");
             vm.StartStopCommand.Execute(null);
             await Until(() => vm.IsRecording);
             await Shoot(w, $"{theme}-recording");

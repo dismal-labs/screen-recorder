@@ -30,6 +30,8 @@ public sealed class VideoTrackRecorder : IDisposable
     public FrameRate Rate => _job.Rate;
     public RawVideoEncodeJob Job => _job;
     public IFrameSource Source => _source;
+    /// <summary>For a preview that's open during the recording.</summary>
+    public FrameTap Tap { get; }
     public long FramesWritten { get; private set; }
     /// <summary>Frames where the source had no new image (static screen, slow camera).</summary>
     public long RepeatedFrames { get; private set; }
@@ -62,6 +64,7 @@ public sealed class VideoTrackRecorder : IDisposable
         _source = source;
         _clock = clock;
         _job = job;
+        Tap = new FrameTap(job.Width * job.Height * 4);
         _platform = platform;
         _ffmpeg = ffmpeg;
         _log = log;
@@ -111,7 +114,8 @@ public sealed class VideoTrackRecorder : IDisposable
                 if (_clock.DurationTicks is { } d2) due = Math.Min(due, rate.FrameCountForDuration(d2, freq));
                 if (due <= next) continue;
 
-                if (_source.TryCopyLatest(buffer, out var isNew))
+                bool hasFrame = _source.TryCopyLatest(buffer, out var isNew);
+                if (hasFrame)
                 {
                     if (isNew) (waiting, lastPicture) = (true, due);
                     else RepeatedFrames++;
@@ -132,6 +136,7 @@ public sealed class VideoTrackRecorder : IDisposable
                     }
                     FramesWritten++;
                 }
+                if (hasFrame && due == next + 1) Tap.Offer(buffer); // not while catching up
                 next = due;
                 if (_source is ICameraSource) CheckCamera((next - lastPicture) / rate.Value);
 

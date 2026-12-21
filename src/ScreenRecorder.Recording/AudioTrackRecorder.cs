@@ -17,6 +17,7 @@ public sealed class AudioTrackRecorder : IDisposable
     private string? _writeError;
     private bool _disposed;
     private volatile bool _finished;
+    private volatile PeakTap? _meter;
 
     public string Id { get; }
     public string DeviceName { get; }
@@ -28,6 +29,8 @@ public sealed class AudioTrackRecorder : IDisposable
     public long DiscontinuityPackets => _capture.DiscontinuityPackets;
     public long TimestampErrors => _capture.TimestampErrors;
     public FinishStatus? FinishStatus => _clock.StopTicks is null ? null : _finished ? FinishStatus.Done : FinishStatus.Saving;
+    /// <summary>Gets the level of everything captured, for a preview that's open during the recording.</summary>
+    public PeakTap? Meter { set => _meter = value; }
     public AudioAlignerStats? Stats => _aligner?.Stats;
 
     public AudioTrackRecorder(string id, string deviceName, bool loopback, IAudioCapture capture, SessionClock clock, AudioAlignerOptions alignerOptions)
@@ -58,6 +61,7 @@ public sealed class AudioTrackRecorder : IDisposable
 
     private void OnPacket(ReadOnlySpan<float> interleaved, long firstFrameTicks)
     {
+        _meter?.Push(interleaved);
         if (_writeError is not null) return;
         try { _aligner?.Push(interleaved, firstFrameTicks); }
         catch (Exception ex) { _writeError = $"Writing the audio of '{DeviceName}' failed: {ex.Message}"; }

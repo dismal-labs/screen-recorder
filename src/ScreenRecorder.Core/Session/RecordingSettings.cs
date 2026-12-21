@@ -104,6 +104,7 @@ public sealed class RecordingSettings
     public bool WriteOtioTimeline { get; set; } = true;
     /// <summary>Layout last shown in the preview (<see cref="Layout.LayoutPreset.Id"/>). Doesn't affect recordings.</summary>
     public string PreviewLayout { get; set; } = Layout.LayoutPreset.Default.Id;
+    public bool PreviewMirrored { get; set; }
     public CameraOverlaySettings CameraOverlay { get; set; } = new();
 
     public static readonly JsonSerializerOptions JsonOptions = new()

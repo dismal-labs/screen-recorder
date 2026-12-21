@@ -47,6 +47,8 @@ internal sealed class FakeBackend : IPlatformBackend
     {
         if (Preview is { Released: false }) throw new InvalidOperationException("The preview still holds the devices.");
         (Started, Target) = (settings, target);
+        Session.Cameras = settings.Cameras.Count;
+        Session.HoldsDevices = true;
         return Session;
     }
 
@@ -54,6 +56,7 @@ internal sealed class FakeBackend : IPlatformBackend
     public IPreviewInputs CreatePreviewInputs(ScreenTarget? target, RecordingSettings settings, string? ffmpeg, Action<string> log)
     {
         if (Preview is { Released: false }) throw new InvalidOperationException("The previous preview still holds the devices.");
+        if (Session.HoldsDevices) throw new InvalidOperationException("The recording still holds the devices.");
         return Preview = new FakePreviewInputs(settings.Cameras.Count);
     }
 
@@ -101,6 +104,7 @@ internal sealed class FakeSession : IRecordingSession
         if (TranscriptGate is not null)
         {
             IsFinishingTranscript = true;
+            HoldsDevices = false;
             await TranscriptGate.Task;
             IsFinishingTranscript = false;
         }
@@ -119,7 +123,12 @@ internal sealed class FakeSession : IRecordingSession
         .Select(t => t with { Error = Errors.GetValueOrDefault(t.Id), Finish = Stops > 0 ? Finish.GetValueOrDefault(t.Id, FinishStatus.Done) : null }).ToList()) { Caption = Caption };
     public string? Caption { get; set; }
 
-    public void Dispose() => Disposed = true;
+    public int Cameras { get; set; }
+    public bool HoldsDevices { get; set; }
+    public FakePreviewInputs? Preview { get; private set; }
+    public IPreviewInputs CreatePreviewInputs() => Preview = new FakePreviewInputs(Cameras);
+
+    public void Dispose() => (Disposed, HoldsDevices) = (true, false);
 }
 
 /// <summary>A desktop with a window on it, plain cameras and a speaking voice.</summary>
