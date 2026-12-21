@@ -217,11 +217,14 @@ On Linux, `SCREENRECORDER_BACKEND=x11` or `wayland` overrides the detection.
 
 ## Versions and releases
 
-The version is set once, in `Directory.Build.props`. It appears in the title bar, the log, `session.json` (`applicationVersion`, with the commit it was built from), `cursor-overlay --version` and the zip names. To release:
+The version comes from the latest `v*` git tag, read at build time by [MinVer](https://github.com/adamralph/minver); no file holds it. It appears in the title bar, the log, `session.json` (`applicationVersion`, with the commit it was built from), `cursor-overlay --version` and the archive names. Commits after a tag build as pre-releases of the next patch, e.g. `0.3.1-alpha.0.4`. Building needs the git history and tags: a shallow clone or a source zip gives the wrong version.
 
-1. Change `<Version>` and add a section to `CHANGELOG.md`. Bump the last number for fixes and the middle one for features.
-2. Merge to `main`, then tag it: `git tag v0.2.0 && git push origin v0.2.0`.
-3. Run `python tools/package.py` to build the zips into `artifacts/release`.
+To release:
+
+1. Add a section to `CHANGELOG.md` and merge it to `main`. Bump the last number for fixes and the middle one for features.
+2. Tag it: `git tag -a v0.3.0 -m "ScreenRecorder 0.3.0"`.
+3. Run `python tools/package.py` to build the Windows zips and the Linux archive into `artifacts/release`.
+4. Publish both: `git push origin v0.3.0`, then `gh release create v0.3.0 --verify-tag artifacts/release/ScreenRecorder-0.3.0-*`.
 
 ## Limitations and next steps
 
