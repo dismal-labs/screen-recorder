@@ -1,5 +1,4 @@
 using System.Text.Json.Serialization;
-using ScreenRecorder.Core.Overlay;
 
 namespace ScreenRecorder.Core.Session;
 
@@ -8,7 +7,7 @@ public enum CameraOverlayStyle
 {
     /// <summary>Cameras are stacked untouched, filling the frame.</summary>
     FullFrame = 0,
-    /// <summary>Each camera is a circle in the bottom-right corner; further cameras go to its left.</summary>
+    /// <summary>Each camera is placed for a circle in the bottom-right corner; further cameras go to its left.</summary>
     CircleBottomRight = 1,
 }
 
@@ -48,29 +47,5 @@ public readonly record struct CameraPlacement(double Zoom, double Pan, double Ti
         double x = Math.Max(right - index * (diameter + margin), -right); // stop at the left edge
         double y = 0.5 - margin - diameter / 2;                           // down
         return new CameraPlacement(diameter / Math.Min(fitW, fitH), x / fitW, -y / fitH);
-    }
-}
-
-/// <summary>
-/// Circle matte with the same size as the camera picture. Given the same transform as the camera it stays aligned
-/// with it at any timeline resolution.
-/// </summary>
-public static class CircleMatte
-{
-    public static string FileName(string trackId) => $"{trackId}_circle-matte.png";
-
-    public static void Write(string path, int width, int height)
-    {
-        var bgra = new byte[width * height * 4];
-        double radius = Math.Min(width, height) / 2.0;
-        for (int y = 0, o = 0; y < height; y++)
-        for (int x = 0; x < width; x++, o += 4)
-        {
-            double dx = x + 0.5 - width / 2.0, dy = y + 0.5 - height / 2.0;
-            double coverage = Math.Clamp(radius - Math.Sqrt(dx * dx + dy * dy) + 0.5, 0, 1);
-            bgra[o] = bgra[o + 1] = bgra[o + 2] = 255;
-            bgra[o + 3] = (byte)Math.Round(coverage * 255);
-        }
-        PngWriter.WriteBgra(path, width, height, bgra);
     }
 }

@@ -274,23 +274,18 @@ public class SessionTests
         JsonNode.Parse(OtioWriter.Build(m, Path.GetTempPath(), FrameRate.Fps60))!["tracks"]!["children"]!.AsArray().Select(t => (string?)t!["name"]).ToList();
 
     [Fact]
-    public void CircleCameraIsAForegroundClipDirectlyAboveItsMatte()
+    public void CircleCameraIsOnePlacedClipWithoutAMatte()
     {
         var m = CameraTake((1280, 720), (640, 480));
-        Assert.Equal(["Screen", "Cam1 (circle matte)", "Cam1", "Cam2 (circle matte)", "Cam2"], Names(m));
+        Assert.Equal(["Screen", "Cam1", "Cam2"], Names(m));
 
         var text = OtioWriter.Build(m, Path.GetTempPath(), FrameRate.Fps60);
         var tracks = JsonNode.Parse(text)!["tracks"]!["children"]!.AsArray();
-        JsonNode Fx(int track, int i) => tracks[track]!["children"]![0]!["effects"]![i]!["metadata"]!["Resolve_OTIO"]!;
         Assert.Empty(tracks[0]!["children"]![0]!["effects"]!.AsArray());
-        Assert.Equal(28, (int)Fx(1, 2)["Parameters"]![0]!["Parameter Value"]!); // Alpha
-        Assert.Equal(27, (int)Fx(2, 2)["Parameters"]![0]!["Parameter Value"]!); // Foreground
-        Assert.Equal(Fx(1, 0).ToJsonString(), Fx(2, 0).ToJsonString());         // same transform
-        Assert.Contains("\"Default Parameter Value\": 1.0", text);              // Doubles keep their decimal point
-
-        var matte = tracks[1]!["children"]![0]!;
-        Assert.Equal(0, (double)matte["source_range"]!["start_time"]!["value"]!);
-        Assert.Equal(600, (double)matte["source_range"]!["duration"]!["value"]!);
+        var effects = tracks[1]!["children"]![0]!["effects"]!.AsArray().Select(e => e!["metadata"]!["Resolve_OTIO"]!).ToList();
+        Assert.Equal(["Transform", "Retime and Scaling"], effects.Select(e => (string?)e["Effect Name"]));
+        Assert.Equal(0.25, (double)effects[0]["Parameters"]![0]!["Parameter Value"]!);
+        Assert.Contains("\"Default Parameter Value\": 1.0", text); // Doubles keep their decimal point
     }
 
     [Theory]
@@ -329,7 +324,7 @@ public class SessionTests
     }
 
     [Fact]
-    public async Task WritesMatteNextToTimelineAndKeepsLayoutInManifest()
+    public async Task WritesOnlyTheTimelineAndKeepsLayoutInManifest()
     {
         var dir = Directory.CreateTempSubdirectory("sr-otio-").FullName;
         try
@@ -337,10 +332,7 @@ public class SessionTests
             var m = SessionManifest.FromJson(CameraTake((64, 48)).ToJson());
             Assert.Equal(CameraOverlayStyle.CircleBottomRight, m.CameraOverlay!.Style);
             await OtioWriter.WriteAsync(Path.Combine(dir, "timeline.otio"), m, dir, FrameRate.Fps60);
-            var png = File.ReadAllBytes(Path.Combine(dir, "camera-1_circle-matte.png"));
-            Assert.Equal(64, System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(png.AsSpan(16)));
-            Assert.Equal(48, System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(png.AsSpan(20)));
-            Assert.Equal(6, png[25]); // RGBA
+            Assert.Equal(["timeline.otio"], Directory.GetFiles(dir).Select(Path.GetFileName));
         }
         finally { Directory.Delete(dir, true); }
     }

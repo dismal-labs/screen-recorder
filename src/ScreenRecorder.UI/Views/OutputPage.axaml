@@ -17,7 +17,7 @@
         <v:SettingRow Header="Write an editor timeline" Description="timeline.otio opens with all tracks in place">
           <ToggleSwitch IsChecked="{Binding WriteOtio}" />
         </v:SettingRow>
-        <v:SettingRow Header="Cameras in the timeline" Description="The camera files themselves stay full size" IsVisible="{Binding WriteOtio}">
+        <v:SettingRow Header="Cameras in the timeline" Description="Circles need the Circle Cameras script in Resolve. The camera files stay full size" IsVisible="{Binding WriteOtio}">
           <ComboBox Width="300" ItemsSource="{Binding CameraLayouts}" SelectedIndex="{Binding CameraLayout}" AutomationProperties.Name="Cameras in the timeline" />
         </v:SettingRow>
         <v:SettingRow Header="Circle size" Description="Percent of the picture height">

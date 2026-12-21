@@ -8,6 +8,7 @@ Draws the recorded mouse cursor **inside Resolve**, following your edit. Where a
 | `Cursor Overlay.setting` | Edit-page generator wrapping the Fuse | `Templates\Edit\Generators\` |
 | `ScreenRecorder Sync Cursor.py` | Script that maps your edit back to `mouse.csv` | `Scripts\Edit\` |
 | `ScreenRecorder Add Transcript.py` | Script that adds a recording's transcript as a subtitle track | `Scripts\Edit\` |
+| `ScreenRecorder Circle Cameras.lua` | Script that masks the cameras to circles with Fusion | `Scripts\Edit\` |
 
 ## Install
 
@@ -32,6 +33,12 @@ For every frame of the generator, the script finds the screen clip underneath it
 
 * A click shows a ripple only if it happens in a part of the recording you kept. The ripple is drawn where the smoothed cursor is.
 * Where there is no screen clip under the generator, the cursor is hidden.
+
+## Cameras as circles
+
+Import `timeline.otio`, then run **Workspace → Scripts → Edit → ScreenRecorder Circle Cameras**. Every camera clip that `timeline.otio` placed in the corner gets a Fusion composition with an *Ellipse* mask on *MediaIn1*, set to the largest circle in the picture. The clip's own Zoom/Position still place it. Clips that already have a Fusion composition and cameras that fill the frame are left alone, so it can be run again.
+
+It is written in Lua, which Resolve 21.1 Free is reported to still run. This script hasn't been tried in Resolve itself yet; Workspace → Console shows what it did.
 
 ## Transcript as a subtitle track
 
@@ -64,6 +71,7 @@ This mode reads clip **speed changes** from the OTIO export, which the scripting
 ## Tests
 
 ```
+pip install lupa   # runs the Lua script; its tests are skipped without it
 cd resolve && python -m unittest discover -s tests
 ```
 

@@ -11,21 +11,16 @@ namespace ScreenRecorder.Core.Session;
 /// Hiero/Nuke Studio and OTIO tooling can import it directly.
 ///
 /// With <see cref="CameraOverlayStyle.CircleBottomRight"/> cameras also carry DaVinci Resolve's own Inspector
-/// settings ("Resolve Effect" blocks, the form Resolve reads and writes; other tools ignore them). OTIO can't hold a
-/// mask or Fusion comp, so the circle is a track matte: a circle PNG in composite mode Alpha directly below the
-/// camera in composite mode Foreground. Nothing may be placed between the two.
+/// settings ("Resolve Effect" blocks, the form Resolve reads and writes; other tools ignore them). They only place the
+/// picture: OTIO can't hold a Fusion comp, so the circle itself (an Ellipse mask on the clip's MediaIn) is added after
+/// importing by "resolve/ScreenRecorder Circle Cameras.lua".
 /// </summary>
 public static class OtioWriter
 {
-    private const int CompositeForeground = 27, CompositeAlpha = 28, ScaleFit = 2;
+    private const int ScaleFit = 2;
 
-    /// <summary>Writes the timeline and the matte images it refers to.</summary>
-    public static async Task WriteAsync(string path, SessionManifest manifest, string sessionFolder, FrameRate masterRate, CancellationToken ct = default)
-    {
-        foreach (var t in manifest.Tracks.Where(t => IsCircle(manifest, t)))
-            CircleMatte.Write(Path.Combine(sessionFolder, CircleMatte.FileName(t.Id)), t.Width!.Value, t.Height!.Value);
-        await File.WriteAllTextAsync(path, Build(manifest, sessionFolder, masterRate), ct);
-    }
+    public static Task WriteAsync(string path, SessionManifest manifest, string sessionFolder, FrameRate masterRate, CancellationToken ct = default) =>
+        File.WriteAllTextAsync(path, Build(manifest, sessionFolder, masterRate), ct);
 
     /// <summary>An overlay needs a picture below it, so camera-only takes stay full frame.</summary>
     private static bool IsCircle(SessionManifest m, SessionManifest.TrackInfo t) =>
@@ -69,7 +64,7 @@ public static class OtioWriter
         ["effect_name"] = "Resolve Effect",
     };
 
-    private static JsonArray ResolveEffects(CameraPlacement p, int compositeMode) =>
+    private static JsonArray ResolveEffects(CameraPlacement p) =>
     [
         ResolveEffect("Transform", 2,
             Param("transformationZoomX", Dbl(p.Zoom), Dbl(1), "Double", (0, 100)),
@@ -78,7 +73,6 @@ public static class OtioWriter
             Param("transformationTilt", Dbl(p.Tilt), Dbl(0), "Double", (-4, 4))),
         // The placement assumes a fitted picture, whatever the project's input scaling is.
         ResolveEffect("Retime and Scaling", 22, Param("scale", ScaleFit, 0, "UInt")),
-        ResolveEffect("Composite", 1, Param("composite mode", compositeMode, 0, "UInt")),
     ];
 
     public static string Build(SessionManifest manifest, string sessionFolder, FrameRate masterRate)
@@ -135,34 +129,6 @@ public static class OtioWriter
             };
         }
 
-        // A still has one frame and no timecode; the clip holds it for the whole take.
-        JsonObject MatteClip(SessionManifest.TrackInfo camera, JsonArray effects)
-        {
-            var file = CircleMatte.FileName(camera.Id);
-            return new JsonObject
-            {
-                ["OTIO_SCHEMA"] = "Clip.1",
-                ["name"] = file,
-                ["source_range"] = Range(0, durationFrames),
-                ["effects"] = effects,
-                ["markers"] = new JsonArray(),
-                ["enabled"] = true,
-                ["metadata"] = new JsonObject
-                {
-                    ["screen_recorder"] = new JsonObject { ["role"] = "camera-matte", ["track_id"] = camera.Id },
-                },
-                ["media_reference"] = new JsonObject
-                {
-                    ["OTIO_SCHEMA"] = "ExternalReference.1",
-                    ["name"] = file,
-                    ["target_url"] = new Uri(Path.GetFullPath(Path.Combine(sessionFolder, file))).AbsoluteUri,
-                    ["available_range"] = Range(0, 1),
-                    ["available_image_bounds"] = null,
-                    ["metadata"] = new JsonObject(),
-                },
-            };
-        }
-
         JsonObject Track(string name, string kind, JsonObject clip) => new()
         {
             ["OTIO_SCHEMA"] = "Track.1",
@@ -188,8 +154,7 @@ public static class OtioWriter
                 continue;
             }
             var place = CameraPlacement.Circle(manifest.CameraOverlay!, t.Width!.Value, t.Height!.Value, circles++);
-            children.Add(Track($"{t.Name} (circle matte)", "Video", MatteClip(t, ResolveEffects(place, CompositeAlpha))));
-            children.Add(Track(t.Name, "Video", Clip(t, ResolveEffects(place, CompositeForeground))));
+            children.Add(Track(t.Name, "Video", Clip(t, ResolveEffects(place))));
         }
         foreach (var t in manifest.Tracks.Where(t => t.Kind == "audio" && t.Error is null))
             children.Add(Track(t.Name, "Audio", Clip(t)));

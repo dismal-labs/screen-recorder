@@ -12,7 +12,7 @@ A recorder for Windows, macOS and Linux that captures every source as a **separa
 | Mouse | Position samples at a fixed rate + clicks / wheel (+ optional raw moves) | `mouse.csv` |
 | Cursor overlay | Transparent video of the cursor and click ripples, rendered from `mouse.csv` | `cursor-overlay.mov` |
 | Session | Manifest with clock, timecode and per-track stats | `session.json` |
-| Timeline | All tracks stacked at the same start, cameras as circles in the corner (for Resolve) | `timeline.otio` |
+| Timeline | All tracks stacked at the same start, cameras placed in the corner (for Resolve) | `timeline.otio` |
 
 Each video track has its own frame rate (e.g. screen at 60 fps, webcam at 30 fps; 23.976/29.97/59.94 supported).
 
@@ -195,10 +195,12 @@ The `resolve/` folder holds a Resolve plugin: a Fusion Fuse, an Edit-page genera
 ## Importing into an editor
 
 * **DaVinci Resolve**: *File → Import → Timeline…* → `timeline.otio`. Or select the clips and use *Auto Sync Audio → Based on Timecode*.
-  * **Webcam as a circle.** By default the imported timeline already shows each camera as a circle in the bottom-right corner, over the screen (more cameras line up to its left). Change it under *Output → Cameras in the timeline*. `camera-N_*.mov` itself stays full size and uncropped.
-  * The circle is a track matte: `camera-N_circle-matte.png` (*Composite Mode: Alpha*) directly below the camera (*Foreground*). Keep those two tracks next to each other, and cut them together. To move or resize the circle, select both clips and change Zoom/Position in the Inspector.
+  * **Webcam as a circle.** The imported timeline already has each camera small in the bottom-right corner, over the screen (more cameras line up to its left). Then run *Workspace → Scripts → Edit → ScreenRecorder Circle Cameras* (installed by `resolve/install.ps1`). It gives each camera clip the usual Fusion circle: an *Ellipse* mask on *MediaIn*. A timeline file can't carry Fusion compositions, which is why this is a separate step. **The script hasn't been tried in Resolve itself yet.**
+  * There is no extra track or image: move and resize the circle with Zoom/Position in the Inspector, and open the clip in the Fusion page to change the Ellipse (reframe, *Soft Edge*). Run the script before cutting; each piece should then keep its circle. If you cut first, it masks every piece.
+  * By hand: select the camera clip, open the Fusion page, select *MediaIn1* and click the *Ellipse* mask in the toolbar. For a 16:9 camera set *Width* and *Height* to 0.5625.
+  * Turn the placement off, or change the circle size, under *Output → Cameras in the timeline*. `camera-N_*.mov` itself stays full size and uncropped.
   * The corner is worked out for a 16:9 timeline. For another shape set `cameraOverlay.timelineWidth`/`timelineHeight` in the settings file before recording.
-  * Other editors ignore the placement: the matte would show as a white circle, so pick *Full frame* for them.
+  * Other editors ignore the placement and show the camera full frame.
   * **Transcript as a subtitle track.** Resolve has no known way to read subtitles from `timeline.otio`, so add them after importing it, before you start cutting. Either:
     * run *Workspace → Scripts → Edit → ScreenRecorder Add Transcript* (installed by `resolve/install.ps1`). **It hasn't been tried in Resolve itself yet**; it checks where the captions landed and removes them again if that's wrong; or
     * import `transcript_audio-N_timecode.srt` into the Media Pool, right-click it and choose *Insert Selected Subtitles to Timeline Using Timecode*.
