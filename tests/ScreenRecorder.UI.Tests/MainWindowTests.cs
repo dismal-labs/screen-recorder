@@ -7,7 +7,9 @@ using ScreenRecorder.Core.Mouse;
 using ScreenRecorder.Core.Overlay;
 using ScreenRecorder.Core.Session;
 using ScreenRecorder.Core.Timing;
+using ScreenRecorder.Core.Transcription;
 using ScreenRecorder.Core.Video;
+using ScreenRecorder.Recording;
 using ScreenRecorder.UI.Backend;
 using ScreenRecorder.UI.ViewModels;
 using ScreenRecorder.UI.Views;
@@ -22,7 +24,7 @@ public class MainWindowTests : UiTest
         Backend.Ffmpeg = "/ffmpeg";
         var s = new RecordingSettings
         {
-            OutputFolder = "/somewhere", Project = "Demo", FfmpegPath = "/ffmpeg", WriteOtioTimeline = false, PreviewLayout = "presenter", ExcludeRecorderWindowFromCapture = false,
+            OutputFolder = "/somewhere", Project = "Demo", FfmpegPath = "/ffmpeg", WriteOtioTimeline = false, PreviewLayout = "presenter", PreviewMirrored = true, ExcludeRecorderWindowFromCapture = false,
             CameraOverlay = new CameraOverlaySettings { Style = CameraOverlayStyle.FullFrame, SizePercent = 35, MarginPercent = 6 },
             Screen = new ScreenSettings
             {
@@ -32,6 +34,7 @@ public class MainWindowTests : UiTest
             Cameras = [new() { DeviceName = "Logitech BRIO", SymbolicLink = "cam1", Width = 800, Height = 600, FrameRate = "15", EncoderPreset = "png", ModeKey = "NV12:1280x720@30/1" }],
             Audio = new AudioSettings { Devices = [new() { DeviceId = "in2", Name = "Line In (Realtek Audio)" }], KeepAliveLoopback = false, LatencyCompensationMs = -12.5 },
             Mouse = new MouseSettings { SampleRateHz = 240, RecordRawMoves = true, RenderOverlay = false, OverlayScale = 1.25, OverlayClicks = false, OverlayCodec = OverlayCodec.QtAnimation },
+            Transcription = new TranscriptionSettings { Enabled = true, Sources = TranscriptionSources.All, Model = "medium", CustomModelPath = "/m.bin", Language = "de", UseGpu = true },
             Timecode = new TimecodeSettings { Mode = TimecodeMode.Custom, CustomStart = "10:00:00:00", DropFrame = true, AlignStartToWholeSecond = false },
         };
         await Run(async w =>
@@ -102,11 +105,62 @@ public class MainWindowTests : UiTest
         var vm = w.ViewModel;
         vm.StartStopCommand.Execute(null);
         await Until(() => vm.IsRecording);
+        Assert.DoesNotContain(w.GetVisualDescendants().OfType<LogView>(), l => l.IsEffectivelyVisible);
+        vm.ToggleLogCommand.Execute(null);
+        await Until(() => w.GetVisualDescendants().OfType<LogView>().Any(l => l.IsEffectivelyVisible));
         for (var i = 0; i < 60; i++) vm.Activity.Log($"ffmpeg {i} " + string.Join(" ", Enumerable.Repeat("-option value", 40)));
         var scroll = w.GetVisualDescendants().OfType<LogView>().Single(l => l.IsEffectivelyVisible).GetVisualDescendants().OfType<ScrollViewer>().First();
         await Until(() => scroll.Offset.Y > 0 && scroll.Offset.Y >= scroll.Extent.Height - scroll.Viewport.Height - 1);
         Assert.Equal(0, scroll.Offset.X);
         vm.StartStopCommand.Execute(null);
+        await Until(() => vm.IsIdle);
+    });
+
+    [Fact]
+    public Task FinishingShowsABarPerFile() => Run(async w =>
+    {
+        var (vm, session) = (w.ViewModel, Backend.Session);
+        session.StopGate = new TaskCompletionSource();
+        session.Finish["screen"] = FinishStatus.Encoding(1000, 1050, 1200);
+        session.Finish["camera-1"] = FinishStatus.Saving;
+        vm.StartStopCommand.Execute(null);
+        await Until(() => vm.IsRecording);
+        vm.StartStopCommand.Execute(null);
+        Assert.Equal(["screen", "camera-1", "audio-1", "audio-2", "mouse", "cursor"], vm.FinishItems.Select(i => i.Id));
+        var (screen, camera) = (vm.FinishItems[0], vm.FinishItems[1]);
+        Assert.Equal((25, "Encoding, 150 frames left", false), (screen.Percent, screen.Text, screen.IsIndeterminate));
+        Assert.Equal(("Saving", true), (camera.Text, camera.IsIndeterminate));
+        Assert.Equal("Saved", vm.FinishItems[2].Text);
+        Assert.Equal("Finishing… 3 of 5 files done", vm.LiveHeading);
+        await Until(() => w.GetVisualDescendants().OfType<ProgressBar>().Count(b => b.IsEffectivelyVisible) == 6);
+        Assert.False(vm.IsLogOpen);
+
+        session.Finish["screen"] = FinishStatus.Encoding(1000, 1150, 1200);
+        await Until(() => screen.Percent == 75); // through the window's timer
+        Assert.Same(screen, vm.FinishItems[0]);
+
+        session.Finish.Clear();
+        session.StopGate.SetResult();
+        await Until(() => vm.IsIdle);
+        Assert.Equal(("Saved", 100), (screen.Text, screen.Percent));
+    });
+
+    [Fact]
+    public Task TheLogOpensOnceWhenATrackFails() => Run(async w =>
+    {
+        var (vm, session) = (w.ViewModel, Backend.Session);
+        session.StopGate = new TaskCompletionSource();
+        vm.StartStopCommand.Execute(null);
+        await Until(() => vm.IsRecording);
+        Assert.False(vm.IsLogOpen);
+        vm.StartStopCommand.Execute(null);
+        session.Errors["screen"] = "Encoder failed.";
+        await Until(() => vm.IsLogOpen);
+        Assert.Equal(("Finished with a problem", "Encoder failed."), (vm.FinishItems[0].Text, vm.FinishItems[0].Error));
+        vm.ToggleLogCommand.Execute(null);
+        vm.UpdateLive();
+        Assert.False(vm.IsLogOpen);
+        session.StopGate.SetResult();
         await Until(() => vm.IsIdle);
     });
 
@@ -128,11 +182,57 @@ public class MainWindowTests : UiTest
     });
 
     [Fact]
+    public Task ATranscriptNeedsAMicrophoneAndADownloadedModel() => Run(async w =>
+    {
+        var vm = w.ViewModel;
+        Assert.Equal("Off", vm.Transcript.Summary);
+        vm.Transcript.IsEnabled = true;
+        Assert.Contains("under Audio", vm.Transcript.Note);
+        vm.Audio.Inputs[0].IsEnabled = true;
+        Assert.Null(vm.Transcript.Note);
+        vm.Transcript.Model = vm.Transcript.Models[^1]; // a file of one's own
+        Assert.True(vm.Transcript.IsCustom);
+        Assert.False(vm.Transcript.CanDownload);
+        await Until(() => vm.Overview.HasProblems);
+        Assert.Contains("model file", Assert.Single(vm.Overview.Problems));
+        vm.Transcript.CustomPath = SettingsPath; // any file that exists
+        await Until(() => !vm.Overview.HasProblems);
+        vm.Transcript.Model = vm.Transcript.Models.Single(m => m.Id == "base.en");
+        Assert.False(vm.Transcript.CanChooseLanguage);
+    });
+
+    [Fact]
+    public Task TheTranscriptIsShownLiveAndItsRestCanBeSkipped() => Run(async w =>
+    {
+        var vm = w.ViewModel;
+        Backend.Session.Caption = "Hello and welcome.";
+        Backend.Session.Finish["transcript-audio-2"] = FinishStatus.Transcribing(120, 90);
+        Backend.Session.TranscriptGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        vm.StartStopCommand.Execute(null);
+        await Until(() => vm.IsRecording);
+        Assert.Equal("Hello and welcome.", vm.Caption);
+        vm.StartStopCommand.Execute(null);
+        await Until(() => vm.CanSkipTranscript);
+        Assert.Equal("Skip the rest of the transcript", vm.RecordButtonText);
+        var item = vm.FinishItems.Single(i => i.Id == "transcript-audio-2");
+        Assert.Equal(("Transcribing, 0:01:30 of speech left", 25), (item.Text, item.Percent));
+        Assert.Equal("Finishing the transcript…", vm.LiveHeading);
+        Backend.Hotkey!(); // too easily pressed by mistake here
+        await Until(() => true);
+        Assert.True(vm.CanSkipTranscript);
+        vm.StartStopCommand.Execute(null);
+        await Until(() => vm.IsIdle);
+        Assert.Null(vm.Dialog);
+        Assert.False(vm.CanSkipTranscript);
+        Assert.Equal(1, Backend.Session.Stops);
+    });
+
+    [Fact]
     public Task StartCanBeCancelledWhileASystemPickerIsOpen() => Run(async w =>
     {
         var vm = w.ViewModel;
         Backend.Session.StartGate = new TaskCompletionSource();
-        Backend.Session.Phase = Recording.RecordingPhase.Arming;
+        Backend.Session.Phase = RecordingPhase.Arming;
         vm.StartStopCommand.Execute(null);
         await Until(() => Backend.Started is not null);
         Assert.Equal("Cancel", vm.RecordButtonText);
@@ -345,6 +445,44 @@ public class MainWindowTests : UiTest
         Assert.False(Hidden());
         vm.Dialog!.CancelCommand.Execute(null);
         await Until(() => vm.Dialog is null);
+    });
+
+    [Fact]
+    public Task AnOpenViewerAndALateTranscriptHideTheWindowOnlyAsNeeded() => Run(async w =>
+    {
+        var vm = w.ViewModel;
+        vm.PreviewCommand.Execute(null);
+        await Until(() => Viewer is not null && !vm.IsOpeningPreview);
+        Assert.True(vm.Output.CapturingScreen);
+
+        // The viewer now shows the recording, which is of a single window, and goes on with that window.
+        vm.Screen.Source = CaptureSourceKind.Window;
+        vm.StartStopCommand.Execute(null);
+        await Until(() => vm.IsRecording);
+        Assert.NotNull(Viewer);
+        Assert.False(vm.Output.CapturingScreen);
+        vm.StartStopCommand.Execute(null);
+        await Until(() => vm.IsIdle);
+        Assert.False(vm.Output.CapturingScreen);
+
+        vm.Screen.Source = CaptureSourceKind.Monitor;
+        vm.StartStopCommand.Execute(null);
+        await Until(() => vm.IsRecording);
+        vm.StartStopCommand.Execute(null);
+        await Until(() => vm.IsIdle);
+        Assert.True(vm.Output.CapturingScreen); // the viewer captures the monitor itself again
+        Viewer!.Close();
+        await Until(() => !vm.Output.CapturingScreen);
+
+        Backend.Session.TranscriptGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        vm.StartStopCommand.Execute(null);
+        await Until(() => vm.IsRecording);
+        Assert.True(vm.Output.CapturingScreen);
+        vm.StartStopCommand.Execute(null);
+        await Until(() => vm.IsFinishing && !vm.Output.CapturingScreen); // only the transcript is left
+        Backend.Session.SkipTranscript();
+        await Until(() => vm.IsIdle);
+        Assert.False(vm.Output.CapturingScreen);
     });
 
     [Fact]

@@ -24,7 +24,7 @@ public enum DesktopPlatform
 
 /// <summary>
 /// An encoder configuration. Built-in presets need nothing installed; ffmpeg presets need ffmpeg.
-/// For ffmpeg, Args may contain {gop} (keyframe interval in frames).
+/// For ffmpeg, Args may contain {gop} (keyframe interval in frames) and {nvenc} (NVENC speed preset for the size and rate).
 /// </summary>
 public sealed record EncoderPreset(
     string Id,
@@ -75,10 +75,10 @@ public sealed record EncoderPreset(
             ["-c:v", "libx264", "-preset", "veryfast", "-crf", "16", "-g", "{gop}", "-keyint_min", "{gop}", "-bf", "0", "-pix_fmt", "yuv420p"],
             true, "Universal. Good default for most editors."),
         new("nvenc-h264", "H.264 – NVIDIA NVENC", "mov",
-            ["-c:v", "h264_nvenc", "-preset", "p5", "-tune", "hq", "-rc", "vbr", "-cq", "18", "-b:v", "0", "-g", "{gop}", "-bf", "0", "-pix_fmt", "yuv420p"],
+            ["-c:v", "h264_nvenc", "-preset", "{nvenc}", "-tune", "hq", "-rc", "vbr", "-cq", "18", "-b:v", "0", "-g", "{gop}", "-bf", "0", "-pix_fmt", "yuv420p"],
             true, "GPU encode; lowest CPU load. Requires an NVIDIA GPU.", Platforms: DesktopPlatform.Windows | DesktopPlatform.Linux),
         new("nvenc-hevc", "HEVC – NVIDIA NVENC", "mov",
-            ["-c:v", "hevc_nvenc", "-preset", "p5", "-tune", "hq", "-rc", "vbr", "-cq", "20", "-b:v", "0", "-g", "{gop}", "-tag:v", "hvc1", "-pix_fmt", "yuv420p"],
+            ["-c:v", "hevc_nvenc", "-preset", "{nvenc}", "-tune", "hq", "-rc", "vbr", "-cq", "20", "-b:v", "0", "-g", "{gop}", "-tag:v", "hvc1", "-pix_fmt", "yuv420p"],
             true, "Smaller files than H.264. Requires an NVIDIA GPU.", Platforms: DesktopPlatform.Windows | DesktopPlatform.Linux),
         new("qsv-h264", "H.264 – Intel Quick Sync", "mov",
             ["-c:v", "h264_qsv", "-preset", "medium", "-global_quality", "20", "-g", "{gop}", "-bf", "0", "-pix_fmt", "nv12"],

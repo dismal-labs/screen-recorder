@@ -1,0 +1,57 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:v="using:ScreenRecorder.UI.Views" xmlns:vm="using:ScreenRecorder.UI.ViewModels"
+             x:Class="ScreenRecorder.UI.Views.TranscriptPage" x:DataType="vm:TranscriptViewModel">
+  <StackPanel>
+    <TextBlock Classes="muted" TextWrapping="Wrap" Text="Writes down what is said while you record, as subtitles for your editor and a plain text script. It runs on this computer; no audio is sent anywhere." />
+    <Border Classes="group" Margin="0,16,0,0">
+      <StackPanel>
+        <v:SettingRow Header="Transcribe while recording">
+          <ToggleSwitch IsChecked="{Binding IsEnabled}" />
+        </v:SettingRow>
+        <v:SettingRow Header="Listen to" Description="{Binding Note}">
+          <ComboBox Width="300" ItemsSource="{Binding SourceNames}" SelectedIndex="{Binding Sources}" />
+        </v:SettingRow>
+      </StackPanel>
+    </Border>
+
+    <TextBlock Classes="section" Text="Speech model" />
+    <Border Classes="group">
+      <StackPanel>
+        <v:SettingRow Header="Model" Description="{Binding ModelDescription}">
+          <ComboBox Width="300" ItemsSource="{Binding Models}" SelectedItem="{Binding Model}" IsEnabled="{Binding !IsDownloading}">
+            <ComboBox.ItemTemplate>
+              <DataTemplate x:DataType="vm:ModelOption">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                  <TextBlock Text="{Binding Name}" />
+                  <Border Classes="tag" IsVisible="{Binding HasSize}"><TextBlock Text="{Binding Size}" /></Border>
+                </StackPanel>
+              </DataTemplate>
+            </ComboBox.ItemTemplate>
+          </ComboBox>
+        </v:SettingRow>
+        <v:SettingRow Header="Model file" Description="Any Whisper model converted for whisper.cpp" IsVisible="{Binding IsCustom}">
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <TextBox Width="300" Text="{Binding CustomPath}" AutomationProperties.Name="Model file" />
+            <Button Content="Browse…" Command="{Binding BrowseCommand}" />
+          </StackPanel>
+        </v:SettingRow>
+        <StackPanel Margin="16,12" Spacing="10">
+          <TextBlock Classes="muted" Text="Installed and ready." IsVisible="{Binding IsInstalled}" />
+          <TextBlock Classes="danger" TextWrapping="Wrap" Text="{Binding Problem}" IsVisible="{Binding HasProblem}" />
+          <Button Content="{Binding DownloadText}" Command="{Binding DownloadCommand}" IsVisible="{Binding CanDownload}" />
+          <StackPanel Spacing="10" IsVisible="{Binding IsDownloading}">
+            <TextBlock Classes="muted" Text="{Binding DownloadStatus}" />
+            <ProgressBar Value="{Binding Progress}" AutomationProperties.Name="Model download" />
+            <Button Content="Cancel download" Command="{Binding CancelDownloadCommand}" />
+          </StackPanel>
+        </StackPanel>
+        <v:SettingRow Header="Language" Description="Choosing it is faster and more reliable than detecting it" IsVisible="{Binding CanChooseLanguage}">
+          <ComboBox Width="300" ItemsSource="{Binding Languages}" SelectedItem="{Binding Language}" />
+        </v:SettingRow>
+        <v:SettingRow Header="Use the graphics card" Description="Faster, for the larger models. Restart ScreenRecorder after changing this.">
+          <ToggleSwitch IsChecked="{Binding UseGpu}" />
+        </v:SettingRow>
+      </StackPanel>
+    </Border>
+  </StackPanel>
+</UserControl>

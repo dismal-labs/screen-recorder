@@ -5,6 +5,7 @@ using ScreenRecorder.Core.Mouse;
 using ScreenRecorder.Core.Session;
 using ScreenRecorder.Core.Timing;
 using ScreenRecorder.Core.Video;
+using ScreenRecorder.Recording.Transcription;
 
 namespace ScreenRecorder.Recording;
 
@@ -14,7 +15,7 @@ namespace ScreenRecorder.Recording;
 /// 2. choose a session origin T0 slightly in the future (optionally on a whole wall-clock second);
 /// 3. derive every track's start timecode from T0, start the encoders and WAV writers;
 /// 4. video pacers emit frame N at T0+N/fps, audio is aligned so sample N is at T0+N/rate, the mouse
-///    track is timestamped on the same clock;
+///    track is timestamped on the same clock, and speech is transcribed from the aligned audio;
 /// 5. on stop, a single stop instant is shared by all tracks so they end together.
 /// </summary>
 public sealed class RecordingSession : IRecordingSession
@@ -29,12 +30,14 @@ public sealed class RecordingSession : IRecordingSession
     private readonly List<AudioTrackRecorder> _audio = [];
     private readonly List<string> _warnings = [];
     private MouseRecorder? _mouse;
+    private LiveTranscriber? _transcriber;
+    private volatile bool _finishingTranscript;
     private VideoTrackRecorder? _screen;
     private RectI _screenArea;
     private IScreenSource? _screenSource;
     private IDisposable? _timerResolution;
     private double _originSeconds;
-    private volatile bool _started, _stopped, _disposed;
+    private volatile bool _started, _stopped, _mouseSaved, _disposed;
     // Replaced as a whole once the tracks exist, so Status() can be polled from the UI thread at any time.
     private volatile IReadOnlyList<Func<TrackStatus>> _status = [];
 
@@ -193,7 +196,9 @@ public sealed class RecordingSession : IRecordingSession
             replacement.StartEncoder();
         }
 
-        // Audio files
+        // Audio files, and what's said in them
+        if (_audio.Any(a => _s.Transcription.Includes(a.Loopback)))
+            _transcriber = new LiveTranscriber(Folder, MasterStart, MasterRate, () => new WhisperRecognizer(_s.Transcription), _log);
         foreach (var a in _audio)
         {
             var kind = a.Loopback ? "system" : "input";
@@ -211,8 +216,11 @@ public sealed class RecordingSession : IRecordingSession
                 TimecodeRate = MasterRate.ToFfmpeg(),
                 TimecodeDropFrame = df && MasterRate.SupportsDropFrame,
                 Note = $"Session origin {t0Utc:O}",
-            });
+            }, _s.Transcription.Includes(a.Loopback)
+                ? file => _transcriber!.Add(a.Id, a.DeviceName, a.Loopback, file, a.SampleRate, a.Channels)
+                : null);
         }
+        _transcriber?.Start();
 
         // Mouse
         if (_s.Mouse.Enabled && _screen is null)
@@ -242,8 +250,11 @@ public sealed class RecordingSession : IRecordingSession
             return new RecordingStatus(RecordingPhase.Countdown, (double)(Clock.T0 - now) / Clock.Frequency, TimeSpan.Zero, null, tracks);
         var tc = Timecode.FromFrameCount(MasterStart.ToFrameCount(MasterRate.TimecodeBase) +
                                          MasterRate.FrameIndexAt(now - Clock.T0, Clock.Frequency), MasterRate.TimecodeBase, MasterStart.DropFrame);
-        return new RecordingStatus(RecordingPhase.Recording, 0, TimeSpan.FromSeconds(Clock.ToSeconds(now)), tc.ToString(), tracks);
+        return new RecordingStatus(RecordingPhase.Recording, 0, TimeSpan.FromSeconds(Clock.ToSeconds(now)), tc.ToString(), tracks) { Caption = _transcriber?.Latest };
     }
+
+    public Core.Layout.IPreviewInputs CreatePreviewInputs() => new SessionPreviewInputs(_screen,
+        _cameraTracks.Select(c => (c.Rec, c.Cam.DeviceName)).ToList(), _audio.Where(a => !a.Loopback).ToList());
 
     private IReadOnlyList<Func<TrackStatus>> BuildStatus()
     {
@@ -251,34 +262,40 @@ public sealed class RecordingSession : IRecordingSession
         foreach (var v in _video)
         {
             var name = v == _screen ? "Screen" : _cameraTracks.FirstOrDefault(c => c.Rec == v).Cam?.DeviceName ?? v.Id;
-            list.Add(() => new TrackStatus(v.Id, TrackKind.Video, name, v.FramesWritten, v.LateFrames, v.Error ?? v.Source.Error));
+            list.Add(() => new TrackStatus(v.Id, TrackKind.Video, name, v.FramesWritten, v.LateFrames, v.Error ?? v.Source.Error ?? v.Stall, Finish: v.FinishStatus));
         }
         foreach (var a in _audio)
-            list.Add(() => new TrackStatus(a.Id, TrackKind.Audio, a.DeviceName, a.Stats?.FramesWritten ?? 0, 0, a.Error));
+            list.Add(() => new TrackStatus(a.Id, TrackKind.Audio, a.DeviceName, a.Stats?.FramesWritten ?? 0, 0, a.Error, Finish: a.FinishStatus));
         if (_mouse is { } m)
-            list.Add(() => new TrackStatus("mouse", TrackKind.Mouse, "Mouse", m.Rows, 0, m.Error));
+            list.Add(() => new TrackStatus("mouse", TrackKind.Mouse, "Mouse", m.Rows, 0, m.Error,
+                Finish: !_stopped ? null : _mouseSaved ? FinishStatus.Done : FinishStatus.Saving));
+        if (_transcriber is { } tr)
+            foreach (var t in tr.Tracks)
+                list.Add(() => new TrackStatus(t.Id, TrackKind.Transcript, t.Name, t.Captions, 0, tr.Error, tr.Backlog, _stopped ? tr.FinishStatus : null));
         return list;
     }
 
-    public async Task<SessionManifest> StopAsync(IProgress<string>? progress = null)
+    public bool IsFinishingTranscript => _finishingTranscript;
+    public void SkipTranscript() => _transcriber?.Cancel();
+
+    public async Task<SessionManifest> StopAsync()
     {
         if (_stopped) throw new InvalidOperationException("Already stopped.");
         _stopped = true;
         Clock.SetStop(Clock.Clock.Now + Clock.Frequency / 5); // 200 ms ahead so every track sees the same stop
-        progress?.Report("Stopping…");
 
         await Task.Run(() =>
         {
             var videoTasks = _video.Select(v => Task.Run(() => v.Finish(TimeSpan.FromMinutes(30)))).ToArray();
             Parallel.ForEach(_audio, a => a.Finish());
-            _mouse?.Stop();
-            progress?.Report("Finishing encodes…");
-            Task.WaitAll(videoTasks);
             if (_mouse is not null)
             {
+                _mouse.Stop();
                 try { MouseTrackFile.SortByTime(Path.Combine(Folder, "mouse.csv")); }
                 catch (Exception ex) { _warnings.Add($"Could not sort mouse track: {ex.Message}"); }
+                _mouseSaved = true;
             }
+            Task.WaitAll(videoTasks);
             foreach (var v in _video) v.Source.Dispose();
         });
 
@@ -286,7 +303,39 @@ public sealed class RecordingSession : IRecordingSession
         await File.WriteAllTextAsync(Path.Combine(Folder, "session.json"), manifest.ToJson());
         if (_s.WriteOtioTimeline)
             await OtioWriter.WriteAsync(Path.Combine(Folder, "timeline.otio"), manifest, Folder, MasterRate);
+
+        // Last, since a slow model may need a while: by now the recording itself is complete on disk.
+        if (_transcriber is { } transcriber)
+        {
+            _finishingTranscript = true;
+            try { await transcriber.FinishAsync(); }
+            finally { _finishingTranscript = false; }
+            AddTranscripts(manifest, transcriber);
+            await File.WriteAllTextAsync(Path.Combine(Folder, "session.json"), manifest.ToJson());
+        }
         return manifest;
+    }
+
+    private void AddTranscripts(SessionManifest m, LiveTranscriber transcriber)
+    {
+        foreach (var t in transcriber.Tracks)
+            m.Tracks.Add(new SessionManifest.TrackInfo
+            {
+                Id = t.Id,
+                Kind = "transcript",
+                Role = t.Loopback ? "system" : "input",
+                File = t.File,
+                TimecodeFile = t.TimecodeFile,
+                Name = "Transcript: " + t.Name,
+                Source = t.SourceId,
+                StartTimecode = MasterStart.ToString(),
+                DurationSeconds = m.DurationSeconds,
+                Rows = t.Captions,
+                EncoderName = transcriber.Description,
+                Language = _s.Transcription.Language,
+                Error = transcriber.Error,
+            });
+        if (transcriber.Error is { } error) m.Warnings.Add(error);
     }
 
     private SessionManifest BuildManifest()
@@ -360,7 +409,11 @@ public sealed class RecordingSession : IRecordingSession
                             : "Desktop coordinates in points; multiply by displayScale for pixels.",
                 };
             }
-            if (v.LateFrames > 0)
+            if (v.LongestStall > TimeSpan.Zero)
+                m.Warnings.Add(string.Create(CultureInfo.InvariantCulture, $"{v.Id}: the camera stopped delivering pictures for up to {v.LongestStall.TotalSeconds:0.0} s, so the video is frozen there. Check the camera, or use a smaller size."));
+            if (v.EncoderRepeats > v.FramesWritten / 10)
+                m.Warnings.Add($"{v.Id}: the encoder could not keep up, so the video stutters: {v.EncoderRepeats} of {v.FramesWritten} frames repeat an earlier one. Use a smaller size, a lower frame rate or a faster encoder.");
+            else if (v.LateFrames > 0)
                 m.Warnings.Add($"{v.Id}: {v.LateFrames} frames were emitted late (encoder or system could not keep up). Timing is preserved but motion may stutter; try a GPU encoder or a lower frame rate.");
             if (t.Error is not null) m.Warnings.Add($"{v.Id}: {t.Error}");
             m.Tracks.Add(t);
@@ -442,6 +495,7 @@ public sealed class RecordingSession : IRecordingSession
         foreach (var v in _video) v.Abort();
         foreach (var a in _audio) a.Dispose();
         _mouse?.Dispose();
+        _transcriber?.Dispose();
         foreach (var v in _video) v.Dispose();
     }
 
@@ -453,6 +507,7 @@ public sealed class RecordingSession : IRecordingSession
         if (!_stopped) Abort();
         foreach (var a in _audio) a.Dispose();
         _mouse?.Dispose();
+        _transcriber?.Dispose();
         foreach (var v in _video) v.Dispose();
     }
 }

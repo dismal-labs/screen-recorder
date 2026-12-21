@@ -16,6 +16,8 @@ public sealed class AudioTrackRecorder : IDisposable
     private BwfWavWriter? _writer;
     private string? _writeError;
     private bool _disposed;
+    private volatile bool _finished;
+    private volatile PeakTap? _meter;
 
     public string Id { get; }
     public string DeviceName { get; }
@@ -26,6 +28,9 @@ public sealed class AudioTrackRecorder : IDisposable
     public string? FilePath { get; private set; }
     public long DiscontinuityPackets => _capture.DiscontinuityPackets;
     public long TimestampErrors => _capture.TimestampErrors;
+    public FinishStatus? FinishStatus => _clock.StopTicks is null ? null : _finished ? FinishStatus.Done : FinishStatus.Saving;
+    /// <summary>Gets the level of everything captured, for a preview that's open during the recording.</summary>
+    public PeakTap? Meter { set => _meter = value; }
     public AudioAlignerStats? Stats => _aligner?.Stats;
 
     public AudioTrackRecorder(string id, string deviceName, bool loopback, IAudioCapture capture, SessionClock clock, AudioAlignerOptions alignerOptions)
@@ -46,15 +51,17 @@ public sealed class AudioTrackRecorder : IDisposable
     }
 
     /// <summary>Creates the output file; packets from T0 onward are written.</summary>
-    public void Begin(string path, OutputSampleFormat format, BwfMetadata meta)
+    /// <param name="tap">Optionally wraps the file, to also use the aligned audio elsewhere.</param>
+    public void Begin(string path, OutputSampleFormat format, BwfMetadata meta, Func<IAudioSink, IAudioSink>? tap = null)
     {
         FilePath = path;
         _writer = new BwfWavWriter(path, SampleRate, Channels, format, meta);
-        _aligner = new AudioAligner(_clock, SampleRate, Channels, _writer, _alignerOptions);
+        _aligner = new AudioAligner(_clock, SampleRate, Channels, tap?.Invoke(_writer) ?? _writer, _alignerOptions);
     }
 
     private void OnPacket(ReadOnlySpan<float> interleaved, long firstFrameTicks)
     {
+        _meter?.Push(interleaved);
         if (_writeError is not null) return;
         try { _aligner?.Push(interleaved, firstFrameTicks); }
         catch (Exception ex) { _writeError = $"Writing the audio of '{DeviceName}' failed: {ex.Message}"; }
@@ -77,6 +84,7 @@ public sealed class AudioTrackRecorder : IDisposable
         }
         catch (Exception ex) { _writeError ??= $"Finishing the audio of '{DeviceName}' failed: {ex.Message}"; }
         _writer = null;
+        _finished = true;
     }
 
     public void Dispose()

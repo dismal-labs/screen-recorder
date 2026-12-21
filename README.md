@@ -8,6 +8,7 @@ A recorder for Windows, macOS and Linux that captures every source as a **separa
 | Camera video | Any number of webcams / capture cards | `camera-N_<name>.mov` |
 | System audio | Any number of **output devices**, one file each (on macOS: the mix of everything playing) | `audio-N_system_<device>.wav` |
 | Mic / line in | Any number of input devices, one file each | `audio-N_input_<device>.wav` |
+| Transcript (optional) | What is said, transcribed on this computer while recording | `transcript_audio-N.srt`, `…_timecode.srt`, `transcript.txt` |
 | Mouse | Position samples at a fixed rate + clicks / wheel (+ optional raw moves) | `mouse.csv` |
 | Cursor overlay | Transparent video of the cursor and click ripples, rendered from `mouse.csv` | `cursor-overlay.mov` |
 | Session | Manifest with clock, timecode and per-track stats | `session.json` |
@@ -48,12 +49,41 @@ Each video track has its own frame rate (e.g. screen at 60 fps, webcam at 30 fps
 2. **Screen video**: pick *Full screen* (monitor), *Window* (browsers are listed first) or *Region* (**Select…** to drag a rectangle, or type X/Y/W/H in physical pixels; in points on macOS). Then choose the frame rate and encoder.
 3. **Cameras**: tick one or more. Select a camera to pick its mode (size, fps and pixel format as reported by the driver; *Auto* picks the best one for the output size/fps), its output size, fps and encoder. If the delivered size differs from the output size the image is scaled to fit (letterboxed).
 4. **Audio**: tick any output devices (system audio) and any microphones. Each becomes its own WAV.
-5. **Mouse track**: choose a sample rate (default 120 Hz). Optionally log every raw move.
-6. **Timecode**: *Time of day* (default), *Zero* or a *Custom* start such as `01:00:00:00`.
-7. **Cursor**: choose *Not in video – separate track only* (default) or *In the video (burned in)*. Either way the mouse is also recorded separately in `mouse.csv`. Keep it out of the video if you want to restyle, smooth or zoom on the cursor in the edit.
-8. Press **Start** or **Ctrl+Alt+R** (Control+Option+R on macOS) from anywhere. Press again to stop. Each take goes into its own folder under the output folder.
+5. **Transcript** (off by default): turn it on, pick a speech model and download it once. See [Transcript](#transcript).
+6. **Mouse track**: choose a sample rate (default 120 Hz). Optionally log every raw move.
+7. **Timecode**: *Time of day* (default), *Zero* or a *Custom* start such as `01:00:00:00`.
+8. **Cursor**: choose *Not in video – separate track only* (default) or *In the video (burned in)*. Either way the mouse is also recorded separately in `mouse.csv`. Keep it out of the video if you want to restyle, smooth or zoom on the cursor in the edit.
+9. Press **Start** or **Ctrl+Alt+R** (Control+Option+R on macOS) from anywhere. Press again to stop. Each take goes into its own folder under the output folder.
 
 By default the recorder window is left out of its own recordings and layout previews on Windows and macOS. On Windows, other programs such as screenshot tools can't see it during that time either, but they can whenever ScreenRecorder isn't capturing the screen. Linux can't do that, so minimise it or record a window.
+
+## Transcript
+
+With *Transcript → Transcribe while recording* on, speech is written down while you record. It runs entirely on your computer with a [Whisper](https://github.com/ggml-org/whisper.cpp) model; no audio is sent anywhere. The newest words are shown while recording, a few seconds behind.
+
+| Model | Download | Use when |
+|---|---|---|
+| Tiny | 31 MB | Slow computers. Expect mistakes. |
+| Base | 57 MB | Modest computers. |
+| **Small** (default) | 181 MB | Good accuracy at a speed most computers keep up with. |
+| Medium | 514 MB | Accurate but slow: a fast processor or a graphics card. |
+| Large v3 Turbo | 547 MB | The most accurate. Needs a graphics card to keep up. |
+
+* Tiny, Base and Small also come as *English only*, which is better at English. *Your own model file* takes any Whisper model converted for whisper.cpp.
+* Models are downloaded from Hugging Face, checked against a known SHA-256 and kept in the app's data folder (`ScreenRecorder/models`; on Windows under `%LOCALAPPDATA%`).
+* Choose the language if you can: detecting it takes extra time and can go wrong.
+* **Listen to** picks microphones (default), system audio or everything. Each device gets its own subtitle files.
+* **Use the graphics card** works through Vulkan on Windows and Linux. It's off by default, because a faulty graphics driver could end the recording with it.
+* If the model can't keep up, the text falls behind but the recording isn't affected. After you stop, the video and audio are saved first and then the transcript is finished; *Skip the rest of the transcript* keeps what's there.
+* Linux needs `libgomp` (package `libgomp1` or `libgomp`), which most desktops have.
+
+Files, per transcribed device:
+
+* `transcript_audio-N.srt`: times count from the start of the recording. Written caption by caption, so it survives a crash.
+* `transcript_audio-N_timecode.srt`: the same captions with the timeline's timecode.
+* `transcript.txt`: the whole script as text with timecodes, with device names if there are several.
+
+To get it onto the timeline, see [Importing into an editor](#importing-into-an-editor).
 
 ## Layout preview
 
@@ -61,12 +91,14 @@ By default the recorder window is left out of its own recordings and layout prev
 
 ![The seven layouts](docs/layouts.png)
 
-* The selected layout is shown large, and all of them run as live tiles below. Click a tile, use ←/→ or press 1–7. F11 toggles full screen, Esc closes. The last layout is remembered.
+* The selected layout is shown large, and all of them run as live tiles below. Click a tile, use ←/→ or press 1–7. Esc closes. The last layout is remembered.
+* **On a prompter:** drag the viewer to the prompter's monitor and press **Full screen** (or F11, or double-click the picture). Only the picture is shown, without tiles, controls or mouse pointer; ←/→ and 1–7 still switch layouts, and Esc or F11 goes back. If the prompter's glass shows it reversed, tick **Mirror** (or press M). That flips only the large picture in the viewer and is remembered.
 * It uses what is ticked in the main window: the first ticked camera (with several, pick one in the viewer) and all ticked microphones. Press the button again after changing something. Missing sources are drawn as placeholders.
 * The voice meter covers -50 to 0 dBFS: green for normal speech, amber above -12 dBFS, red above -2 dBFS.
-* It's only a preview. Recordings are still separate, full-size tracks. Starting a recording closes the viewer, because cameras can usually be opened only once.
-* On Windows and macOS the viewer is hidden from screen capture. On Linux that isn't possible: when previewing a whole monitor, put the viewer on another one.
-* On Wayland the desktop asks what to share when the preview opens, and again when you record.
+* It's only a preview. Recordings are still separate, full-size tracks.
+* **While recording** the viewer stays open, or can be opened, and shows the pictures and voice level being recorded. It holds its last picture while a recording starts and finishes. The recording comes first, so the preview may skip frames on a busy computer. The mouse pointer is only visible in it if it's burned into the video.
+* On Windows and macOS the viewer is hidden from screen capture. On Linux that isn't possible: when previewing or recording a whole monitor, put the viewer on another one.
+* On Wayland the desktop asks what to share when the preview opens, again when you record, and once more after the recording if the viewer is still open.
 
 ## How sync works
 
@@ -167,6 +199,9 @@ The `resolve/` folder holds a Resolve plugin: a Fusion Fuse, an Edit-page genera
   * The circle is a track matte: `camera-N_circle-matte.png` (*Composite Mode: Alpha*) directly below the camera (*Foreground*). Keep those two tracks next to each other, and cut them together. To move or resize the circle, select both clips and change Zoom/Position in the Inspector.
   * The corner is worked out for a 16:9 timeline. For another shape set `cameraOverlay.timelineWidth`/`timelineHeight` in the settings file before recording.
   * Other editors ignore the placement: the matte would show as a white circle, so pick *Full frame* for them.
+  * **Transcript as a subtitle track.** Resolve has no known way to read subtitles from `timeline.otio`, so add them after importing it, before you start cutting. Either:
+    * run *Workspace → Scripts → Edit → ScreenRecorder Add Transcript* (installed by `resolve/install.ps1`). **It hasn't been tried in Resolve itself yet**; it checks where the captions landed and removes them again if that's wrong; or
+    * import `transcript_audio-N_timecode.srt` into the Media Pool, right-click it and choose *Insert Selected Subtitles to Timeline Using Timecode*.
 * **Premiere Pro**: select all files → *Merge Clips* or *Synchronize* → *Timecode*.
 * **Anything else**: drop all files at the same start position. They are equal length and start at the same instant.
 
@@ -193,7 +228,7 @@ src/ScreenRecorder.Core   platform-neutral: frame rates, timecode (DF/NDF), audi
                           BWF/RF64 writer, mouse CSV, MOV muxer (H.264/HEVC/PNG + tmcd),
                           avcC/hvcC, BGRA→NV12, PNG encoder, ffmpeg args, manifest, OTIO,
                           layout presets, compositor and live preview engine
-src/ScreenRecorder.Recording  the recording engine (session, pacing, audio and mouse tracks, ffmpeg)
+src/ScreenRecorder.Recording  the recording engine (session, pacing, audio and mouse tracks, live transcript, ffmpeg)
                           and IPlatformBackend, the interface each OS implements
 src/ScreenRecorder.Platform.Windows   Windows.Graphics.Capture, WASAPI, Media Foundation, mouse hook
 src/ScreenRecorder.Platform.MacOS     ScreenCaptureKit, CoreAudio, AVFoundation, VideoToolbox
@@ -203,7 +238,8 @@ src/ScreenRecorder.App    the executable: picks the backend and starts the UI
 src/ScreenRecorder.Overlay  `cursor-overlay` CLI (renders cursor-overlay.mov)
 tools/ScreenRecorder.Smoke  `sr-smoke`: lists devices, tests encoders and records without the UI
 tests/                    xUnit tests. The ffmpeg integration tests run when
-                          SCREENRECORDER_FFMPEG points to ffmpeg (ffprobe alongside).
+                          SCREENRECORDER_FFMPEG points to ffmpeg (ffprobe alongside), the speech recognition test when
+                          SCREENRECORDER_WHISPER_MODEL and SCREENRECORDER_WHISPER_WAV are set.
 ```
 
 `ScreenRecorder.App` is built for two targets: `net10.0-windows…` (Windows backend) and `net10.0` (macOS and Linux backends). To try a backend without the UI:
