@@ -8,6 +8,7 @@ Versions follow [semantic versioning](https://semver.org). The number is set in 
 - New user interface, the same on every system, with an overview of the setup as its first page.
 - Layout preview: the chosen screen, camera and microphone combined live in ready-made layouts.
 - Cameras are placed as a circle in the corner of `timeline.otio` for DaVinci Resolve; change it under *Output*.
+- The app has an icon. On Linux, `add-to-menu.sh` adds it to the applications menu.
 
 ## 0.2.0
 

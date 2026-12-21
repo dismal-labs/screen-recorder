@@ -1,7 +1,7 @@
 <Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:v="using:ScreenRecorder.UI.Views" xmlns:vm="using:ScreenRecorder.UI.ViewModels"
         x:Class="ScreenRecorder.UI.Views.LayoutPreviewWindow" x:DataType="vm:LayoutPreviewViewModel"
-        Title="{Binding Title}" Width="1120" Height="800" MinWidth="640" MinHeight="460" WindowStartupLocation="CenterScreen"
+        Icon="/Assets/ScreenRecorder.ico" Title="{Binding Title}" Width="1120" Height="800" MinWidth="640" MinHeight="460" WindowStartupLocation="CenterScreen"
         RequestedThemeVariant="Dark">
   <Grid RowDefinitions="*,Auto,Auto">
     <Border Background="Black">

@@ -11,6 +11,7 @@
     <Nullable>enable</Nullable>
     <RootNamespace>ScreenRecorder.App</RootNamespace>
     <AssemblyName>ScreenRecorder</AssemblyName>
+    <ApplicationIcon>..\..\assets\ScreenRecorder.ico</ApplicationIcon>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <!-- WinRT interop and the XAML bindings are not trim-safe -->
     <PublishTrimmed>false</PublishTrimmed>
