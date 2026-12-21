@@ -118,13 +118,18 @@ public static unsafe class BgraScaler
         fw = Math.Min(fw, dw); fh = Math.Min(fh, dh);
         int ox = (dw - fw) / 2, oy = (dh - fh) / 2;
 
-        for (int y = 0; y < dh; y++)
+        nint srcBase = (nint)src, dstBase = (nint)dst; // lambdas can't capture pointers
+        if ((long)dw * dh < 256 * 256) for (int y = 0; y < dh; y++) Row(y);
+        else Parallel.For(0, dh, Row);
+
+        void Row(int y)
         {
+            byte* src = (byte*)srcBase, dst = (byte*)dstBase;
             uint* row = (uint*)(dst + (long)y * dw * 4);
             if (y < oy || y >= oy + fh)
             {
                 for (int x = 0; x < dw; x++) row[x] = 0xFF000000;
-                continue;
+                return;
             }
             for (int x = 0; x < ox; x++) row[x] = 0xFF000000;
             for (int x = ox + fw; x < dw; x++) row[x] = 0xFF000000;
@@ -133,7 +138,7 @@ public static unsafe class BgraScaler
             {
                 uint* s = (uint*)(src + (long)(y - oy) * srcStride);
                 for (int x = 0; x < fw; x++) row[ox + x] = s[x] | 0xFF000000;
-                continue;
+                return;
             }
 
             double syf = Math.Max(0, ((y - oy) + 0.5) * sh / fh - 0.5);

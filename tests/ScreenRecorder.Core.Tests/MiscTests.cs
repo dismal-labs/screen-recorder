@@ -128,21 +128,53 @@ public class FfmpegArgsTests
         var job = new RawVideoEncodeJob(1920, 1080, new FrameRate(30000, 1001), EncoderPreset.ById("x264"),
             Timecode.FromFrameCount(107892, 30, true), new DateTime(2026, 12, 18, 10, 0, 0, DateTimeKind.Utc),
             "Screen", @"C:\out\screen.mov", "-tune \"film grain\"");
-        var a = FfmpegArgs.ForRawBgraEncode(job);
+        var a = FfmpegArgs.ForRawEncode(job);
         Assert.Equal("30000/1001", a[a.IndexOf("-framerate") + 1]);
         Assert.Equal("1920x1080", a[a.IndexOf("-video_size") + 1]);
         Assert.Equal("01:00:00;00", a[a.IndexOf("-timecode") + 1]);
         Assert.Equal("30", a[a.IndexOf("-g") + 1]);
         Assert.Equal("film grain", a[a.IndexOf("-tune") + 1]);
         Assert.Equal(@"C:\out\screen.mov", a[^1]);
-        Assert.Contains("-vf", a);
+        // Frames arrive converted, so ffmpeg must neither convert them nor guess their colours.
+        Assert.DoesNotContain("-vf", a);
+        Assert.Equal("nv12", a[a.IndexOf("-pix_fmt") + 1]);
+        Assert.Equal("nv12", a[a.LastIndexOf("-pix_fmt") + 1]);
+        Assert.InRange(a.IndexOf("-colorspace"), 0, a.IndexOf("-i"));
+    }
+
+    [Theory]
+    [InlineData(1920, 1080, "60", "p5")]
+    [InlineData(3840, 2160, "30", "p5")]
+    [InlineData(3840, 2160, "59.94", "p1")]
+    public void NvencUsesItsFastPresetWhereTheOthersCantKeepUp(int width, int height, string fps, string preset)
+    {
+        foreach (var p in EncoderPreset.All.Where(p => p.Id.StartsWith("nvenc-")))
+        {
+            var a = FfmpegArgs.ForRawEncode(new RawVideoEncodeJob(width, height, FrameRate.Parse(fps), p, default, DateTime.UtcNow, "t", "o.mov"));
+            Assert.Equal(preset, a[a.IndexOf("-preset") + 1]);
+        }
+    }
+
+    [Theory]
+    [InlineData("nvenc-h264", 3840, null, true)]
+    [InlineData("nvenc-h264", 3840, "-pix_fmt yuv444p", false)]
+    [InlineData("x264", 1920, "-vf hflip", false)]
+    [InlineData("x264", 1921, null, false)]
+    [InlineData("prores-hq", 1920, null, false)]
+    [InlineData("ffv1", 1920, null, false)]
+    public void OnlyPlain420PresetsArePipedAsNv12(string preset, int width, string? extra, bool nv12)
+    {
+        var job = new RawVideoEncodeJob(width, 1080, FrameRate.Fps60, EncoderPreset.All.First(p => p.Id == preset), default, DateTime.UtcNow, "t", "o.mov", extra);
+        Assert.Equal(nv12, FfmpegArgs.PipesNv12(job));
+        var a = FfmpegArgs.ForRawEncode(job);
+        Assert.Equal(nv12 ? "nv12" : "bgra", a[a.IndexOf("-pix_fmt") + 1]);
     }
 
     [Fact]
     public void LosslessPresetSkipsYuvConversion()
     {
         var job = new RawVideoEncodeJob(100, 100, FrameRate.Fps30, EncoderPreset.ById("ffv1"), default, DateTime.UtcNow, "t", "o.mkv");
-        Assert.DoesNotContain("-vf", FfmpegArgs.ForRawBgraEncode(job));
+        Assert.DoesNotContain("-vf", FfmpegArgs.ForRawEncode(job));
     }
 
     [Theory]
@@ -353,7 +385,7 @@ public class EncoderPresetTests
     [Fact]
     public void ProRes4444KeepsFullChroma()
     {
-        var a = FfmpegArgs.ForRawBgraEncode(new RawVideoEncodeJob(1920, 1080, FrameRate.Fps60, EncoderPreset.ById("prores-4444"),
+        var a = FfmpegArgs.ForRawEncode(new RawVideoEncodeJob(1920, 1080, FrameRate.Fps60, EncoderPreset.ById("prores-4444"),
             default, DateTime.UtcNow, "s", "s.mov"));
         Assert.Equal("yuv444p10le", a[a.IndexOf("-pix_fmt", a.IndexOf("-c:v")) + 1]);
     }
