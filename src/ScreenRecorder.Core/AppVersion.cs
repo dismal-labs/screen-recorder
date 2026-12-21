@@ -2,13 +2,13 @@ using System.Reflection;
 
 namespace ScreenRecorder.Core;
 
-/// <summary>The product version, set once in Directory.Build.props and shared by every executable.</summary>
+/// <summary>The product version, taken from the git tag at build time (see Directory.Build.props) and shared by every executable.</summary>
 public static class AppVersion
 {
     private static readonly (string Version, string? Commit) Parsed = Parse(
         typeof(AppVersion).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion);
 
-    /// <summary>Semantic version, e.g. "0.2.0".</summary>
+    /// <summary>Semantic version, e.g. "0.3.0", or "0.3.1-alpha.0.4" four commits after that tag.</summary>
     public static string Version => Parsed.Version;
 
     /// <summary>Short hash of the commit this was built from, or null when built outside git.</summary>

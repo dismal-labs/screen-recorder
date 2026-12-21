@@ -1,16 +1,25 @@
 # Changelog
 
-Versions follow [semantic versioning](https://semver.org). The number is set in `Directory.Build.props`.
+Versions follow [semantic versioning](https://semver.org). The number comes from the git tag (`v0.3.0`).
 
-## Unreleased
+## 0.4.0
+
+- Live transcript: speech is transcribed while recording by a Whisper model of your choice that runs on this computer, and saved as subtitles for a track in DaVinci Resolve plus a plain text script.
+- Layout preview: full screen shows only the picture, optionally mirrored, for a prompter. The preview can stay open while recording.
+- Finishing a recording shows a progress bar for each file. The log is hidden while recording and finishing, and opens if a track has a problem.
+- The app has an icon. On Linux, `add-to-menu.sh` adds it to the applications menu.
+- On Windows, the recorder window is hidden from other programs, such as screenshot tools, only while ScreenRecorder captures the screen.
+- A camera that stops delivering pictures is reported while recording, with its own warning in `session.json`.
+- Fixed: an encoder that couldn't keep up froze the picture for longer and longer. It now lowers the picture rate instead, and 4K60 through ffmpeg is faster.
+- Fixed: cameras could record in a different mode from the one chosen, such as 1080p instead of 4K.
+
+## 0.3.0
 
 - Runs on Linux (X11 and Wayland) and has a macOS version (not yet tested on a Mac), next to Windows.
 - New user interface, the same on every system, with an overview of the setup as its first page.
-- Live transcript: speech is transcribed while recording by a Whisper model of your choice that runs on this computer, and saved as subtitles for a track in DaVinci Resolve plus a plain text script.
-- Layout preview: the chosen screen, camera and microphone combined live in ready-made layouts. Full screen shows only the picture, optionally mirrored, for a prompter. It can stay open while recording.
+- Layout preview: the chosen screen, camera and microphone combined live in ready-made layouts.
 - Cameras are placed as a circle in the corner of `timeline.otio` for DaVinci Resolve; change it under *Output*.
-- The app has an icon. On Linux, `add-to-menu.sh` adds it to the applications menu.
-- Finishing a recording shows a progress bar for each file. The log is hidden while recording and finishing, and opens if a track has a problem.
+- The version comes from the git tag. Builds between releases show as pre-releases, such as `0.3.1-alpha.0.4`.
 
 ## 0.2.0
 
