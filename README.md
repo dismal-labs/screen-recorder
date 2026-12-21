@@ -61,7 +61,8 @@ By default the recorder window hides itself from captures on Windows and macOS. 
 
 ![The seven layouts](docs/layouts.png)
 
-* The selected layout is shown large, and all of them run as live tiles below. Click a tile, use ←/→ or press 1–7. F11 toggles full screen, Esc closes. The last layout is remembered.
+* The selected layout is shown large, and all of them run as live tiles below. Click a tile, use ←/→ or press 1–7. Esc closes. The last layout is remembered.
+* **On a prompter:** drag the viewer to the prompter's monitor and press **Full screen** (or F11, or double-click the picture). Only the picture is shown, without tiles, controls or mouse pointer; ←/→ and 1–7 still switch layouts, and Esc or F11 goes back. If the prompter's glass shows it reversed, tick **Mirror** (or press M). That flips only the large picture in the viewer and is remembered.
 * It uses what is ticked in the main window: the first ticked camera (with several, pick one in the viewer) and all ticked microphones. Press the button again after changing something. Missing sources are drawn as placeholders.
 * The voice meter covers -50 to 0 dBFS: green for normal speech, amber above -12 dBFS, red above -2 dBFS.
 * It's only a preview. Recordings are still separate, full-size tracks. Starting a recording closes the viewer, because cameras can usually be opened only once.

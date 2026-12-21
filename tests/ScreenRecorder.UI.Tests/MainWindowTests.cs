@@ -19,7 +19,7 @@ public class MainWindowTests : UiTest
         Backend.Ffmpeg = "/ffmpeg";
         var s = new RecordingSettings
         {
-            OutputFolder = "/somewhere", Project = "Demo", FfmpegPath = "/ffmpeg", WriteOtioTimeline = false, PreviewLayout = "presenter", ExcludeRecorderWindowFromCapture = false,
+            OutputFolder = "/somewhere", Project = "Demo", FfmpegPath = "/ffmpeg", WriteOtioTimeline = false, PreviewLayout = "presenter", PreviewMirrored = true, ExcludeRecorderWindowFromCapture = false,
             CameraOverlay = new CameraOverlaySettings { Style = CameraOverlayStyle.FullFrame, SizePercent = 35, MarginPercent = 6 },
             Screen = new ScreenSettings
             {

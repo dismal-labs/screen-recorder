@@ -4,7 +4,7 @@
         Title="{Binding Title}" Width="1120" Height="800" MinWidth="640" MinHeight="460" WindowStartupLocation="CenterScreen"
         RequestedThemeVariant="Dark">
   <Grid RowDefinitions="*,Auto,Auto">
-    <Border Background="Black">
+    <Border Background="Black" DoubleTapped="OnPictureDoubleTapped">
       <v:PictureView Name="View" Read="{Binding Read}" AutomationProperties.Name="{Binding Title}" />
     </Border>
     <ListBox Grid.Row="1" Name="Strip" Classes="strip" Margin="8,8,8,0" ItemsSource="{Binding Tiles}" SelectedItem="{Binding Selected}"
@@ -23,10 +23,12 @@
         </DataTemplate>
       </ListBox.ItemTemplate>
     </ListBox>
-    <Grid Grid.Row="2" ColumnDefinitions="*,Auto" ColumnSpacing="16" MinHeight="32" Margin="16,8,16,10">
+    <Grid Grid.Row="2" Name="Footer" ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="16" MinHeight="32" Margin="16,8,16,10">
       <TextBlock Classes="muted" VerticalAlignment="Center" Text="{Binding Status}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Status}" />
       <ComboBox Grid.Column="1" Name="CameraBox" Width="220" ItemsSource="{Binding Cameras}" SelectedIndex="{Binding CameraIndex}"
                 IsVisible="{Binding HasCameraChoice}" AutomationProperties.Name="Camera" />
+      <CheckBox Grid.Column="2" Content="Mirror" IsChecked="{Binding Mirrored}" ToolTip.Tip="Flip the large picture left to right, for a prompter's glass (M)" />
+      <Button Grid.Column="3" Content="Full screen" Click="OnFullScreenClick" ToolTip.Tip="Only the picture, on the monitor this window is on (F11 or double-click; Esc to leave)" />
     </Grid>
   </Grid>
 </Window>

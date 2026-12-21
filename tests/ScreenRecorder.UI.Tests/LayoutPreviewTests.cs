@@ -75,6 +75,52 @@ public class LayoutPreviewTests : UiTest
     });
 
     [Fact]
+    public async Task FullScreenShowsOnlyThePictureAndMirroringIsRemembered()
+    {
+        await Run(async w =>
+        {
+            var viewer = await Open(w);
+            var picture = viewer.GetVisualDescendants().OfType<PictureView>().First(p => p.Name == "View");
+            var strip = viewer.GetVisualDescendants().OfType<ListBox>().Single();
+            var button = viewer.GetVisualDescendants().OfType<Button>().Single(b => b.Content is "Full screen");
+            await Until(() => button.Bounds.Width > 0);
+            void Click(Visual v)
+            {
+                var at = v.TranslatePoint(new(v.Bounds.Width / 2, v.Bounds.Height / 2), viewer)!.Value;
+                viewer.MouseDown(at, MouseButton.Left);
+                viewer.MouseUp(at, MouseButton.Left);
+            }
+
+            Click(button);
+            Assert.Equal(WindowState.FullScreen, viewer.WindowState);
+            await Until(() => picture.Bounds.Size == viewer.ClientSize);
+            Assert.False(strip.IsEffectivelyVisible);
+            Assert.False(button.IsEffectivelyVisible);
+
+            // The keys still work although the button that had the focus is gone.
+            var before = Vm(viewer).Selected;
+            Press(viewer, Key.Right);
+            Assert.NotEqual(before, Vm(viewer).Selected);
+            Press(viewer, Key.M);
+            Assert.Equal(-1, picture.RenderTransform!.Value.M11);
+            Press(viewer, Key.Escape);
+            Assert.Equal(WindowState.Normal, viewer.WindowState);
+            await Until(() => strip.IsEffectivelyVisible && picture.Bounds.Height < viewer.ClientSize.Height);
+
+            Click(picture);
+            Click(picture);
+            Assert.Equal(WindowState.FullScreen, viewer.WindowState);
+            viewer.Close();
+            await Until(() => Viewer is null && Backend.Preview!.Released);
+
+            viewer = await Open(w);
+            Assert.True(Vm(viewer).Mirrored);
+            Assert.Equal(-1, viewer.GetVisualDescendants().OfType<PictureView>().First(p => p.Name == "View").RenderTransform!.Value.M11);
+        });
+        Assert.True(SavedSettings().PreviewMirrored);
+    }
+
+    [Fact]
     public Task OneCameraNeedsNoChoice() => Run(async w =>
     {
         w.ViewModel.Cameras.Cameras[0].IsEnabled = true;

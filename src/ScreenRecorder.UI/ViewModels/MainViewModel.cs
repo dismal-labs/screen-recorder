@@ -239,7 +239,7 @@ public sealed partial class MainViewModel : ObservableObject
             await ClosePreviewAsync();
             if (_closed) return;
             var inputs = _backend.CreatePreviewInputs(target, _settings, Ffmpeg.Path, Log);
-            _preview = new LayoutPreviewViewModel(inputs, _settings.Cameras.Select(c => c.DeviceName).ToList(), _settings.PreviewLayout, Log, _post);
+            _preview = new LayoutPreviewViewModel(inputs, _settings.Cameras.Select(c => c.DeviceName).ToList(), _settings.PreviewLayout, Log, _post) { Mirrored = _settings.PreviewMirrored };
             _shell.ShowPreview(_preview);
         }
         catch (Exception ex)
@@ -256,6 +256,7 @@ public sealed partial class MainViewModel : ObservableObject
     {
         if (_preview is not { } preview) return;
         _settings.PreviewLayout = preview.Selected.Layout.Id;
+        _settings.PreviewMirrored = preview.Mirrored;
         preview.Close();
         await preview.Released; // also covers a viewer the user closed a moment ago
         if (_preview == preview) _preview = null;

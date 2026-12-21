@@ -26,12 +26,14 @@ public sealed partial class LayoutPreviewViewModel : ObservableObject
     public partial LayoutTile Selected { get; set; }
 
     [ObservableProperty] public partial int CameraIndex { get; set; }
+    /// <summary>Whether the large picture is flipped left to right, for a prompter's glass.</summary>
+    [ObservableProperty] public partial bool Mirrored { get; set; }
     [ObservableProperty] public partial string Status { get; set; }
 
     public string Title => $"Layout preview – {Selected.Layout.DisplayName}";
     /// <summary>Finishes when every capture device has been released.</summary>
     public Task Released => _engine.Completion;
-    /// <summary>In screen pixels. An empty view pauses the drawing.</summary>
+    /// <summary>In screen pixels. An empty view pauses the drawing, an empty tile only that of the tiles.</summary>
     public Size ViewSize { set => _engine.ViewSize = value; }
     public Size TileSize { set => _engine.TileSize = value; }
 
