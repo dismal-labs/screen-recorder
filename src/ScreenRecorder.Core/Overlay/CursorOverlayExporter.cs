@@ -119,7 +119,8 @@ public static class CursorOverlayExporter
         OverlayCodec codec, IProgress<double>? progress = null, CancellationToken ct = default)
     {
         var (manifest, src) = LoadSession(sessionFolder);
-        var output = Path.Combine(sessionFolder, FileName);
+        var file = manifest.FilePrefix + FileName;
+        var output = Path.Combine(sessionFolder, file);
         codec = EffectiveCodec(codec, ffmpeg is not null);
         await RenderAsync(src, ffmpeg, options, codec, output, progress, ct);
 
@@ -130,7 +131,7 @@ public static class CursorOverlayExporter
             Id = TrackId,
             Kind = "video",
             Role = TrackId,
-            File = FileName,
+            File = file,
             Name = "Cursor overlay",
             Source = Path.GetFileName(src.MouseCsv),
             StartTimecode = src.StartTimecode.ToString(),
@@ -145,7 +146,7 @@ public static class CursorOverlayExporter
         });
         await File.WriteAllTextAsync(Path.Combine(sessionFolder, "session.json"), manifest.ToJson(), ct);
 
-        var otio = Path.Combine(sessionFolder, "timeline.otio");
+        var otio = Path.Combine(sessionFolder, OtioWriter.FileName(manifest));
         if (File.Exists(otio) && FrameRate.TryParse(manifest.Timecode.MasterRate, out var master))
             await OtioWriter.WriteAsync(otio, manifest, sessionFolder, master, ct);
         return output;

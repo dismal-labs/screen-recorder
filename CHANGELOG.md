@@ -5,6 +5,7 @@ Versions follow [semantic versioning](https://semver.org). The number comes from
 ## Unreleased
 
 - Cameras above 4K at 30 fps (Windows, uncompressed modes) record real 4K60: they are stored raw while recording and encoded when you stop. This needs about 60 GB of free space per minute until then, and a fast SSD. An interrupted recording can be encoded later from the *Cameras* page.
+- Fixed: DaVinci Resolve could show an older take in a newly imported timeline, because the files of every take had the same names. All files except `session.json` now start with the take's date and time, such as `20261221_185515_screen.mov`.
 
 ## 0.4.0
 

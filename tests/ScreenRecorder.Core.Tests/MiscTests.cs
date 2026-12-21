@@ -331,6 +331,26 @@ public class SessionTests
     }
 
     [Fact]
+    public void TakesShareNoMediaNames()
+    {
+        // Resolve reuses media of the same name and timecode, from whatever folder.
+        static HashSet<string> Media(DateTime at)
+        {
+            var m = CameraTake((1920, 1080));
+            m.FilePrefix = FileNames.TakePrefix(at);
+            foreach (var t in m.Tracks) t.File = m.FilePrefix + t.File;
+            var names = JsonNode.Parse(OtioWriter.Build(m, Path.GetTempPath(), FrameRate.Fps60))!["tracks"]!["children"]!.AsArray()
+                .Select(t => (string)t!["children"]![0]!["media_reference"]!["name"]!).Append(OtioWriter.FileName(m)).ToHashSet();
+            Assert.Equal(4, names.Count); // screen, matte, camera, timeline
+            return names;
+        }
+        var at = new DateTime(2026, 12, 21, 17, 45, 6);
+        Assert.Empty(Media(at).Intersect(Media(at.AddSeconds(1))));
+        Assert.Contains("20261221_174506_camera-1_circle-matte.png", Media(at));
+        Assert.Equal("timeline.otio", OtioWriter.FileName(new SessionManifest())); // older takes keep their names
+    }
+
+    [Fact]
     public async Task WritesMatteNextToTimelineAndKeepsLayoutInManifest()
     {
         var dir = Directory.CreateTempSubdirectory("sr-otio-").FullName;

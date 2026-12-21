@@ -43,6 +43,7 @@ public sealed class RecordingSession : IRecordingSession
 
     public SessionClock Clock { get; } = new(StopwatchClock.Instance);
     public string Folder { get; }
+    private readonly string _prefix;
     public FrameRate MasterRate { get; }
     public Timecode MasterStart { get; private set; }
 
@@ -53,7 +54,9 @@ public sealed class RecordingSession : IRecordingSession
         _target = target;
         _ffmpeg = ffmpeg;
         _log = log;
-        Folder = Path.Combine(settings.OutputFolder, FileNames.SessionFolderName(DateTime.Now, settings.Project));
+        var now = DateTime.Now;
+        Folder = Path.Combine(settings.OutputFolder, FileNames.SessionFolderName(now, settings.Project));
+        _prefix = FileNames.TakePrefix(now);
         MasterRate = settings.Screen.Enabled ? FrameRate.Parse(settings.Screen.FrameRate)
             : settings.Cameras.Count > 0 ? FrameRate.Parse(settings.Cameras[0].FrameRate)
             : FrameRate.Fps30;
@@ -97,7 +100,7 @@ public sealed class RecordingSession : IRecordingSession
             var preset = EncoderPreset.ById(_s.Screen.EncoderPreset);
             _screen = new VideoTrackRecorder("screen", src, Clock,
                 new RawVideoEncodeJob(src.Width, src.Height, rate, preset, default, default, "Screen",
-                    Path.Combine(Folder, $"screen.{preset.Container}"), _s.Screen.ExtraFfmpegArgs),
+                    Path.Combine(Folder, $"{_prefix}screen.{preset.Container}"), _s.Screen.ExtraFfmpegArgs),
                 _platform, _ffmpeg, _log);
             _video.Add(_screen);
             _log($"Screen: {_target.Kind} {src.Width}x{src.Height} @ {rate} fps ({preset.DisplayName})");
@@ -111,7 +114,7 @@ public sealed class RecordingSession : IRecordingSession
             var rate = FrameRate.Parse(cam.FrameRate);
             var request = new CameraRequest(cam.DeviceName, CameraDevice.IdOf(cam, _platform), cam.Width, cam.Height, rate, cam.ModeKey, _ffmpeg, _log);
             var preset = EncoderPreset.ById(cam.EncoderPreset);
-            var file = $"camera-{ci}_{FileNames.Sanitize(cam.DeviceName)}.{preset.Container}";
+            var file = $"{_prefix}camera-{ci}_{FileNames.Sanitize(cam.DeviceName)}.{preset.Container}";
             var job = new RawVideoEncodeJob(cam.Width, cam.Height, rate, preset, default, default, cam.DeviceName, Path.Combine(Folder, file));
             var rec = OpenRaw($"camera-{ci}", request, job);
             if (rec is null)
@@ -224,11 +227,11 @@ public sealed class RecordingSession : IRecordingSession
 
         // Audio files, and what's said in them
         if (_audio.Any(a => _s.Transcription.Includes(a.Loopback)))
-            _transcriber = new LiveTranscriber(Folder, MasterStart, MasterRate, () => new WhisperRecognizer(_s.Transcription), _log);
+            _transcriber = new LiveTranscriber(Folder, _prefix, MasterStart, MasterRate, () => new WhisperRecognizer(_s.Transcription), _log);
         foreach (var a in _audio)
         {
             var kind = a.Loopback ? "system" : "input";
-            var path = Path.Combine(Folder, $"{a.Id}_{kind}_{FileNames.Sanitize(a.DeviceName)}.wav");
+            var path = Path.Combine(Folder, $"{_prefix}{a.Id}_{kind}_{FileNames.Sanitize(a.DeviceName)}.wav");
             a.Begin(path, _s.Audio.SampleFormat, new BwfMetadata
             {
                 Description = $"{(a.Loopback ? "System audio (loopback)" : "Input")}: {a.DeviceName}",
@@ -253,7 +256,7 @@ public sealed class RecordingSession : IRecordingSession
             _warnings.Add("Mouse track skipped: it is relative to the screen video, which is not being recorded.");
         if (_s.Mouse.Enabled && _screen is not null)
         {
-            var writer = new MouseTrackWriter(new StreamWriter(Path.Combine(Folder, "mouse.csv")), Clock, _screen.Rate,
+            var writer = new MouseTrackWriter(new StreamWriter(Path.Combine(Folder, _prefix + "mouse.csv")), Clock, _screen.Rate,
                 _screen.Job.StartTimecode, _screenSource!.CurrentArea, _screen.Job.Width, _screen.Job.Height);
             _mouse = new MouseRecorder(Clock, _platform.CreateMouseSource(_screenSource!), _s.Mouse.SampleRateHz, _s.Mouse.RecordRawMoves);
             _mouse.Start(writer);
@@ -317,7 +320,7 @@ public sealed class RecordingSession : IRecordingSession
             if (_mouse is not null)
             {
                 _mouse.Stop();
-                try { MouseTrackFile.SortByTime(Path.Combine(Folder, "mouse.csv")); }
+                try { MouseTrackFile.SortByTime(Path.Combine(Folder, _prefix + "mouse.csv")); }
                 catch (Exception ex) { _warnings.Add($"Could not sort mouse track: {ex.Message}"); }
                 _mouseSaved = true;
             }
@@ -328,7 +331,7 @@ public sealed class RecordingSession : IRecordingSession
         var manifest = BuildManifest();
         await File.WriteAllTextAsync(Path.Combine(Folder, "session.json"), manifest.ToJson());
         if (_s.WriteOtioTimeline)
-            await OtioWriter.WriteAsync(Path.Combine(Folder, "timeline.otio"), manifest, Folder, MasterRate);
+            await OtioWriter.WriteAsync(Path.Combine(Folder, OtioWriter.FileName(manifest)), manifest, Folder, MasterRate);
 
         // Last, since a slow model may need a while: by now the recording itself is complete on disk.
         if (_transcriber is { } transcriber)
@@ -373,6 +376,7 @@ public sealed class RecordingSession : IRecordingSession
         {
             ApplicationVersion = ScreenRecorder.Core.AppVersion.Display,
             Project = _s.Project,
+            FilePrefix = _prefix,
             Machine = Environment.MachineName,
             DurationSeconds = durationSeconds,
             CameraOverlay = _s.CameraOverlay,
@@ -492,7 +496,7 @@ public sealed class RecordingSession : IRecordingSession
                 Id = "mouse",
                 Kind = "mouse",
                 Role = "pointer",
-                File = "mouse.csv",
+                File = _prefix + "mouse.csv",
                 Name = "Mouse",
                 StartTimecode = _screen.Job.StartTimecode.ToString(),
                 DurationSeconds = durationSeconds,
