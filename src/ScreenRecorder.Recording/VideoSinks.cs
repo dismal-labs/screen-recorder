@@ -26,6 +26,9 @@ public static class VideoSinks
 public sealed class FfmpegFrameSink(string ffmpeg, RawVideoEncodeJob job, Action<string> log)
     : ThreadedFrameSink(job.Width, job.Height, poolSize: 4, $"ffmpeg writer {Path.GetFileName(job.OutputPath)}")
 {
+    private Thread? _progress;
+    private volatile bool _reported;
+    private long _piped;
     private readonly string _name = Path.GetFileName(job.OutputPath);
     private readonly byte[]? _nv12 = FfmpegArgs.PipesNv12(job) ? new byte[Nv12Converter.BufferSize(job.Width, job.Height)] : null;
     private volatile FfmpegProcess? _process;
@@ -34,8 +37,26 @@ public sealed class FfmpegFrameSink(string ffmpeg, RawVideoEncodeJob job, Action
 
     protected override void OnStart()
     {
-        _process = new FfmpegProcess(ffmpeg, FfmpegArgs.ForRawEncode(job), stdin: true, stdout: false);
+        _process = new FfmpegProcess(ffmpeg, ["-progress", "pipe:1", .. FfmpegArgs.ForRawEncode(job)], stdin: true, stdout: true);
         log($"[{_name}] {_process.CommandLine}");
+        var output = _process.StandardOutput!;
+        _progress = new Thread(() => ReadProgress(output)) { IsBackground = true, Name = $"ffmpeg progress {_name}" };
+        _progress.Start();
+    }
+
+    /// <summary>
+    /// Counts what ffmpeg has encoded, which can be far behind what was piped into it. It writes blocks of key=value
+    /// lines about twice a second, and a last one when it's done.
+    /// </summary>
+    private void ReadProgress(Stream output)
+    {
+        try
+        {
+            using var reader = new StreamReader(output);
+            while (reader.ReadLine() is { } line)
+                if (line.StartsWith("frame=", StringComparison.Ordinal) && long.TryParse(line.AsSpan(6).Trim(), out var n)) (FramesEncoded, _reported) = (n, true);
+        }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException or OperationCanceledException) { } // the process was killed
     }
 
     protected override void OnFrame(byte[] bgra)
@@ -50,13 +71,15 @@ public sealed class FfmpegFrameSink(string ffmpeg, RawVideoEncodeJob job, Action
             throw new InvalidOperationException($"Encoder pipe failed: {ex.Message}. {_process?.StderrTail}", ex);
         }
         finally { Release(bgra); }
-        FramesEncoded++;
+        _piped++;
     }
 
     /// <summary>Lets ffmpeg finish the file. The time limit is the caller's, who aborts when it has passed.</summary>
     protected override void OnComplete()
     {
         _process!.CloseInputAndWait(Timeout.InfiniteTimeSpan);
+        _progress!.Join(2000); // for the final count
+        if (!_reported) FramesEncoded = _piped;
         var tail = _process.StderrTail;
         if (_process.ExitCode != 0 && !AbortToken.IsCancellationRequested)
             throw new InvalidOperationException($"ffmpeg exited with code {_process.ExitCode}: {tail}");

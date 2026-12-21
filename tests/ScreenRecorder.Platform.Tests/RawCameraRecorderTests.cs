@@ -56,12 +56,18 @@ public sealed class RawCameraRecorderTests : IDisposable
     public void Records_encodes_and_cleans_up()
     {
         var (track, clock) = Start(new Camera());
+        var picture = new byte[track.Tap.Width * track.Tap.Height * 4];
+        track.Tap.Open(); // a preview is watching
+        track.Tap.TryCopyLatest(picture);
         Thread.Sleep(1700);
+        Assert.True(track.Tap.TryCopyLatest(picture));
+        Assert.Null(track.FinishStatus);
         Assert.Null(track.Stall);
         clock.SetStop(clock.Clock.Now + clock.Frequency / 10);
-        track.Finish(TimeSpan.FromSeconds(10), null);
+        track.Finish(TimeSpan.FromSeconds(10));
         Assert.Null(track.Error);
         Assert.Null(track.Warning);
+        Assert.Equal(FinishStatus.Done, track.FinishStatus);
         Assert.Equal(FrameRate.Fps60.FrameCountForDuration(clock.DurationTicks!.Value, clock.Frequency), track.FramesWritten);
         Assert.Equal(TimeSpan.Zero, track.LongestStall);
         Assert.Equal(["camera-1.mov"], Directory.GetFiles(_dir).Select(Path.GetFileName));
@@ -75,7 +81,7 @@ public sealed class RawCameraRecorderTests : IDisposable
         Thread.Sleep(2500);
         Assert.NotNull(track.Stall);
         clock.SetStop(clock.Clock.Now);
-        track.Finish(TimeSpan.FromSeconds(10), null);
+        track.Finish(TimeSpan.FromSeconds(10));
         Assert.InRange(track.LongestStall.TotalSeconds, 1.2, 2.5);
         track.Dispose();
     }
@@ -86,7 +92,7 @@ public sealed class RawCameraRecorderTests : IDisposable
         var (track, clock) = Start(new Camera(), _ => throw new InvalidOperationException("no encoder."));
         Thread.Sleep(500);
         clock.SetStop(clock.Clock.Now);
-        track.Finish(TimeSpan.FromSeconds(10), null);
+        track.Finish(TimeSpan.FromSeconds(10));
         Assert.Contains("no encoder", track.Error);
         track.Dispose();
         var r = RawEncoder.Encode(Directory.GetFiles(_dir, "*" + RawTake.Extension).Single(), j => new Sink(j));

@@ -193,6 +193,36 @@ public class LayoutTests
         Assert.Equal(["1", "100", "101", "mic"], inputs.Released.Order());
     }
 
+    [Fact]
+    public async Task EngineKeepsTheLastPicturesWhileTheDevicesAreLent()
+    {
+        FakeInputs first = new(), second = new();
+        var engine = new LayoutPreviewEngine(first, _ => { }) { ViewSize = new(640, 480), Layout = LayoutPreset.ById("presenter") };
+        int frames = 0;
+        engine.FrameReady += _ => Interlocked.Increment(ref frames);
+        engine.Start();
+        (byte, byte, byte) Corner() { (byte, byte, byte) c = default; engine.WithFrame(f => c = At(f, 3, 3)); return c; }
+        await Until(() => Corner() == (100, 0, 0));
+
+        await engine.SwitchInputs(null).WaitAsync(TimeSpan.FromSeconds(5));
+        lock (first.Released) Assert.Equal(["1", "100", "mic"], first.Released.Order());
+        int before = Volatile.Read(ref frames);
+        await Until(() => Volatile.Read(ref frames) > before + 2);
+        Assert.Equal((100, 0, 0), Corner());
+
+        _ = engine.SwitchInputs(second);
+        before = Volatile.Read(ref frames);
+        await Until(() => Volatile.Read(ref frames) > before + 2 && !engine.Status.Contains("Waiting"));
+        Assert.Equal((100, 0, 0), Corner()); // also while they're opening
+        engine.CameraIndex = 1;
+        await Until(() => Corner() == (101, 0, 0));
+
+        engine.Stop();
+        await engine.Completion.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(["1", "100", "101", "mic"], second.Released.Order());
+        await engine.SwitchInputs(null).WaitAsync(TimeSpan.FromSeconds(5)); // a stopped engine holds nothing
+    }
+
     /// <summary>Waits in Start like a system picker that nobody answers.</summary>
     private sealed class PendingPicture : IPreviewPicture
     {

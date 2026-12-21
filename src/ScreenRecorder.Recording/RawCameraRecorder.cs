@@ -21,6 +21,10 @@ public interface IVideoTrack : IDisposable
     string? Stall { get; }
     string? Error { get; }
     string? EncoderDescription { get; }
+    /// <summary>How far the file is, once the session's stop time is set.</summary>
+    FinishStatus? FinishStatus { get; }
+    /// <summary>For a preview that's open during the recording.</summary>
+    FrameTap Tap { get; }
     /// <summary>Something that went wrong without ending the track.</summary>
     string? Warning => null;
 
@@ -31,7 +35,7 @@ public interface IVideoTrack : IDisposable
     /// <summary>Starts at the session origin, which is set by now.</summary>
     void Run();
     /// <summary>Waits for the stop time and completes the file.</summary>
-    void Finish(TimeSpan encoderTimeout, IProgress<string>? progress);
+    void Finish(TimeSpan encoderTimeout);
     void CloseSource();
     void Abort();
 }
@@ -53,6 +57,9 @@ public sealed class RawCameraRecorder : IVideoTrack
     private long _last; // arrival of the newest picture
     private long _longestGap;
     private string? _error;
+    private double _encoded; // 0 to 1
+    private volatile bool _finished;
+    private FrameTap? _tap;
 
     public string Id { get; }
     public RawVideoEncodeJob Job { get; private set; }
@@ -72,6 +79,21 @@ public sealed class RawCameraRecorder : IVideoTrack
     public string? Stall => _clock.IsStarted && _clock.StopTicks is null && _clock.Clock.Now > _clock.T0
         && _clock.Clock.Now - Math.Max(_clock.T0, Interlocked.Read(ref _last)) > _clock.Frequency
         ? "The camera has stopped delivering pictures; the video is frozen." : null;
+
+    public FinishStatus? FinishStatus
+    {
+        get
+        {
+            if (_clock.DurationTicks is not { } d) return null;
+            if (_finished) return FinishStatus.Done;
+            long total = Job.Rate.FrameCountForDuration(d, _clock.Frequency);
+            return FinishStatus.Encoding(0, (long)(Volatile.Read(ref _encoded) * total), total);
+        }
+    }
+
+    // About 960 pixels wide: a full-size picture would cost what storing raw is there to save.
+    private int TapStep => Math.Max(1, _camera.Format!.Width / 960);
+    public FrameTap Tap => _tap ??= new FrameTap(_camera.Format!.Width / TapStep, _camera.Format.Height / TapStep);
 
     private string TakeFile => Path.ChangeExtension(Job.OutputPath, null) + RawTake.Extension;
     private string DataFile => RawTake.DataFile(TakeFile);
@@ -110,6 +132,7 @@ public sealed class RawCameraRecorder : IVideoTrack
             NoteGap(ticks, before);
         }
         if (writer.TryWrite(pixels, pitch, ticks)) FramesWritten = writer.Frames;
+        _tap?.Offer((Format: _camera.Format!, pixels, pitch, Step: TapStep), static (p, bgra) => RawConverter.Shrink(p.Format, p.pixels, p.pitch, p.Step, bgra));
     }
 
     private void NoteGap(long now, long before)
@@ -150,7 +173,7 @@ public sealed class RawCameraRecorder : IVideoTrack
 
     public void Run() { }
 
-    public void Finish(TimeSpan encoderTimeout, IProgress<string>? progress)
+    public void Finish(TimeSpan encoderTimeout)
     {
         while (_clock.Clock.Now < _clock.StopTicks) Thread.Sleep(5);
         CloseSource();
@@ -161,11 +184,7 @@ public sealed class RawCameraRecorder : IVideoTrack
             if (_writer.Dropped > 0)
                 Warning = $"the disk could not keep up: {_writer.Dropped} of {_writer.Frames + _writer.Dropped} camera pictures were lost, so the video stutters. Use a faster disk or a smaller size.";
             SaveTake();
-            int shown = -1;
-            var r = RawEncoder.Encode(TakeFile, _createSink, p =>
-            {
-                if ((int)(p * 100) is var percent && percent != shown) progress?.Report($"Encoding {Id}… {shown = percent}%");
-            });
+            var r = RawEncoder.Encode(TakeFile, _createSink, p => Volatile.Write(ref _encoded, p));
             (FramesWritten, RepeatedFrames, EncoderDescription) = (r.Frames, r.Repeated, r.Encoder);
             _log($"[{Id}] encoded with {r.Encoder} → {Path.GetFileName(r.File)}; raw file deleted");
         }
@@ -174,6 +193,7 @@ public sealed class RawCameraRecorder : IVideoTrack
             _error = $"The camera was recorded but could not be encoded: {ex.Message} The raw recording is kept as {Path.GetFileName(DataFile)}; use 'Encode a leftover raw recording' on the Cameras page.";
             _log($"[{Id}] {_error}");
         }
+        finally { _finished = true; }
     }
 
     public void CloseSource() => _camera.Dispose();

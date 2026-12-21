@@ -31,6 +31,9 @@ public sealed partial class AudioViewModel(IPlatformBackend backend, Action<stri
 
     private IEnumerable<AudioDeviceViewModel> Enabled => Outputs.Concat(Inputs).Where(d => d.IsEnabled);
 
+    public bool HasMicrophone => Inputs.Any(d => d.IsEnabled);
+    public bool HasSystemAudio => Outputs.Any(d => d.IsEnabled);
+
     public override string Summary
     {
         get

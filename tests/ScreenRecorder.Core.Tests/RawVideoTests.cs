@@ -136,6 +136,9 @@ public sealed unsafe class RawVideoTests : IDisposable
         {
             var (y, cb, cr) = Nv12Converter.Reference(r, g, b);
             RawConverter.ToBgra(f, Solid(f, y, cb, cr), bgra);
+            var small = new byte[16 * 12 * 4];
+            fixed (byte* p = Solid(f, y, cb, cr)) RawConverter.Shrink(f, (nint)p, f.RowBytes, 4, small);
+            Assert.Equal(bgra[..small.Length], small);
             foreach (int at in new[] { 0, 4, bgra.Length - 4 })
             {
                 Assert.InRange(bgra[at], b - 3, b + 3);

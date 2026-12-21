@@ -238,13 +238,49 @@ public sealed class RawFrameReader : IDisposable
 /// <summary>Camera YCbCr → BGRA, rows in parallel.</summary>
 public static unsafe class RawConverter
 {
+    /// <summary>16.16 fixed-point factors.</summary>
+    private readonly record struct Factors(int Black, int Cy, int Rv, int Bu, int Gu, int Gv);
+
+    private static Factors FactorsOf(RawVideoFormat f)
+    {
+        double kr = f.Bt709 ? 0.2126 : 0.299, kb = f.Bt709 ? 0.0722 : 0.114, kg = 1 - kr - kb;
+        double ys = f.FullRange ? 1 : 255.0 / 219, cs = f.FullRange ? 1 : 255.0 / 224;
+        return new(f.FullRange ? 0 : 16, Fix(ys), Fix(2 * (1 - kr) * cs), Fix(2 * (1 - kb) * cs), Fix(2 * (1 - kb) * kb / kg * cs), Fix(2 * (1 - kr) * kr / kg * cs));
+
+        static int Fix(double v) => (int)Math.Round(v * 65536);
+    }
+
+    private static byte Clamp(int v) => (byte)((uint)v <= 255 ? v : v < 0 ? 0 : 255);
+
+    /// <summary>A small picture from every <paramref name="step"/>th pixel, for a preview. The size is the format's divided by step.</summary>
+    public static void Shrink(RawVideoFormat f, nint pixels, int pitch, int step, Span<byte> bgra)
+    {
+        var (black, cy, rv, bu, gu, gv) = FactorsOf(f);
+        int w = f.Width / step, h = f.Height / step;
+        if (bgra.Length < w * h * 4) throw new ArgumentException("Buffer too small.");
+        bool yuy2 = f.Pixels == RawPixelFormat.Yuy2;
+        fixed (byte* d = bgra)
+            for (int y = 0; y < h; y++)
+            {
+                byte* luma = (byte*)pixels + (long)y * step * pitch;
+                byte* chroma = yuy2 ? luma + 1 : (byte*)pixels + (long)(f.Height + y * step / 2) * pitch;
+                byte* o = d + (long)y * w * 4;
+                for (int x = 0; x < w; x++, o += 4)
+                {
+                    int sx = x * step, pair = sx / 2 * (yuy2 ? 4 : 2);
+                    int l = (luma[yuy2 ? sx * 2 : sx] - black) * cy + 32768, u = chroma[pair] - 128, v = chroma[pair + (yuy2 ? 2 : 1)] - 128;
+                    o[0] = Clamp((l + bu * u) >> 16);
+                    o[1] = Clamp((l - gu * u - gv * v) >> 16);
+                    o[2] = Clamp((l + rv * v) >> 16);
+                    o[3] = 255;
+                }
+            }
+    }
+
     public static void ToBgra(RawVideoFormat f, ReadOnlySpan<byte> source, Span<byte> bgra)
     {
         if (source.Length < f.FrameBytes || bgra.Length < f.Width * f.Height * 4) throw new ArgumentException("Buffer too small.");
-        double kr = f.Bt709 ? 0.2126 : 0.299, kb = f.Bt709 ? 0.0722 : 0.114, kg = 1 - kr - kb;
-        double ys = f.FullRange ? 1 : 255.0 / 219, cs = f.FullRange ? 1 : 255.0 / 224;
-        int black = f.FullRange ? 0 : 16;
-        int cy = Fix(ys), rv = Fix(2 * (1 - kr) * cs), bu = Fix(2 * (1 - kb) * cs), gu = Fix(2 * (1 - kb) * kb / kg * cs), gv = Fix(2 * (1 - kr) * kr / kg * cs);
+        var (black, cy, rv, bu, gu, gv) = FactorsOf(f);
         int w = f.Width, h = f.Height;
         bool yuy2 = f.Pixels == RawPixelFormat.Yuy2;
         fixed (byte* sp = source)
@@ -272,9 +308,6 @@ public static unsafe class RawConverter
                 }
             });
         }
-
-        static int Fix(double v) => (int)Math.Round(v * 65536);
-        static byte Clamp(int v) => (byte)((uint)v <= 255 ? v : v < 0 ? 0 : 255);
     }
 }
 

@@ -8,7 +8,6 @@ case "$(uname -m)" in arm64|aarch64) arch=arm64 ;; *) arch=x64 ;; esac
 case "$(uname -s)" in Darwin) os=osx ;; *) os=linux ;; esac
 rid=${1:-$os-$arch}
 out=artifacts/$rid
-version=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' Directory.Build.props)
 rm -rf "$out"; mkdir -p "$out"
 
 publish() { dotnet publish "src/$1" -c Release -f net10.0 -r "$rid" --self-contained true -p:PublishSingleFile=true -p:DebugType=none --nologo -o "$2"; }
@@ -16,14 +15,19 @@ publish() { dotnet publish "src/$1" -c Release -f net10.0 -r "$rid" --self-conta
 if [[ $rid != osx-* ]]; then
   publish ScreenRecorder.App "$out"
   publish ScreenRecorder.Overlay "$out"
-  echo "Built $out/ScreenRecorder"
+  cp assets/ScreenRecorder.svg assets/ScreenRecorder.png assets/add-to-menu.sh "$out"
+  echo "Built $out/ScreenRecorder (run $out/add-to-menu.sh to add it to the applications menu)"
   exit
 fi
 
 app=$out/ScreenRecorder.app
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 publish ScreenRecorder.App "$app/Contents/MacOS"
+cp assets/ScreenRecorder.icns "$app/Contents/Resources/"
 publish ScreenRecorder.Overlay "$out"
+# From the git tag. Bundle versions are numbers only, so drop a pre-release suffix.
+version=$(dotnet msbuild src/ScreenRecorder.Core -t:MinVer -getProperty:MinVerVersion)
+version=${version%%-*}
 # macOS ends apps that use a microphone or camera without saying why here.
 cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -33,6 +37,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
   <key>CFBundleIdentifier</key><string>com.dismal-labs.screenrecorder</string>
   <key>CFBundleName</key><string>ScreenRecorder</string>
   <key>CFBundleExecutable</key><string>ScreenRecorder</string>
+  <key>CFBundleIconFile</key><string>ScreenRecorder</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$version</string>
   <key>CFBundleVersion</key><string>$version</string>

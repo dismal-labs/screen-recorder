@@ -4,6 +4,7 @@ using Avalonia.Styling;
 using Avalonia.Threading;
 using ScreenRecorder.Core.Session;
 using ScreenRecorder.Core.Video;
+using ScreenRecorder.Recording;
 using ScreenRecorder.UI.ViewModels;
 using ScreenRecorder.UI.Views;
 
@@ -38,6 +39,8 @@ public class ScreenshotTests : UiTest
         Backend.EncoderPresets = EncoderPreset.For(DesktopPlatform.Windows); // the same pictures on every OS
         var settings = new RecordingSettings { OutputFolder = @"C:\Users\demo\Videos\ScreenRecorder", Project = "Demo" };
         settings.Screen.EncoderPreset = "mf-h264";
+        settings.Transcription = new() { Enabled = true, Model = "custom", CustomModelPath = typeof(ScreenshotTests).Assembly.Location };
+        Backend.Session.Caption = "And this is where the timeline comes in: every track starts at the same moment.";
         settings.Audio.Devices = [new() { DeviceId = "out1", Loopback = true }, new() { DeviceId = "in1" }];
         settings.Cameras = [new() { DeviceName = "Logitech BRIO", SymbolicLink = "cam1", Width = 1920, Height = 1080, FrameRate = "30", EncoderPreset = "mf-h264" }];
         await Run(async w =>
@@ -52,6 +55,10 @@ public class ScreenshotTests : UiTest
                 vm.Page = page;
                 await Shoot(w, $"{theme}-{page.Title.ToLowerInvariant()}");
             }
+            vm.Page = vm.Transcript;
+            vm.Transcript.Model = vm.Transcript.Models.Single(m => m.Id == "small");
+            await Shoot(w, $"{theme}-transcript-model");
+            vm.Transcript.Model = vm.Transcript.Models[^1];
             vm.Page = vm.Overview;
             vm.Output.Folder = "";
             await Until(() => vm.Overview.HasProblems);
@@ -65,6 +72,9 @@ public class ScreenshotTests : UiTest
             await Until(() => Viewer is not null && vm.PreviewCommand.CanExecute(null));
             await Until(() => ((LayoutPreviewViewModel)Viewer!.DataContext!).Status.Contains("640x360"));
             await Shoot(Viewer!, $"{theme}-preview");
+            Viewer!.WindowState = Avalonia.Controls.WindowState.FullScreen;
+            ((LayoutPreviewViewModel)Viewer.DataContext!).Mirrored = true;
+            await Shoot(Viewer, $"{theme}-preview-fullscreen");
             vm.StartStopCommand.Execute(null);
             await Until(() => vm.IsRecording);
             await Shoot(w, $"{theme}-recording");
@@ -72,7 +82,17 @@ public class ScreenshotTests : UiTest
             await Shoot(w, $"{theme}-dialog");
             vm.Dialog!.CancelCommand.Execute(null);
             await Until(() => vm.Dialog is null);
+            var session = Backend.Session;
+            session.StopGate = new TaskCompletionSource();
+            session.Finish["screen"] = FinishStatus.Encoding(45000, 45160, 45261);
+            session.Finish["camera-1"] = FinishStatus.Saving;
             vm.StartStopCommand.Execute(null);
+            await Shoot(w, $"{theme}-finishing");
+            session.Errors["camera-1"] = "ffmpeg exited with code 1: No space left on device";
+            session.Finish["camera-1"] = FinishStatus.Done;
+            await Until(() => vm.IsLogOpen);
+            await Shoot(w, $"{theme}-finishing-problem");
+            session.StopGate.SetResult();
             await Until(() => vm.IsIdle);
             await Shoot(w, $"{theme}-saved");
         }, settings);
