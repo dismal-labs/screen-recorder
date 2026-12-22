@@ -33,6 +33,7 @@ DaVinci Resolve cursor plugin (optional)
    (or: powershell -ExecutionPolicy Bypass -File resolve\install.ps1), then restart Resolve.
    See resolve\README.md.
 
-macOS and Linux: see README.md (Requirements, Building).
+Linux: use the .deb or .rpm package from the release page (see README.md).
+Building it yourself: docs/development.md.
 
 Full documentation: README.md
