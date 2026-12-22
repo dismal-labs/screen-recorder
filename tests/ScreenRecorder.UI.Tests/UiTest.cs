@@ -3,6 +3,7 @@ using Avalonia.Headless;
 using Avalonia.Logging;
 using Avalonia.Threading;
 using ScreenRecorder.Core.Session;
+using ScreenRecorder.UI.Backend;
 using ScreenRecorder.UI.Views;
 
 [assembly: CollectionBehavior(DisableTestParallelization = true)] // there is one Avalonia UI thread
@@ -14,6 +15,8 @@ public abstract class UiTest : IDisposable
 {
     private static readonly HeadlessUnitTestSession Session = HeadlessUnitTestSession.StartNew(typeof(TestApp));
     private protected readonly FakeBackend Backend = new();
+    /// <summary>Passed to the window; null means it has none, like a self-built copy.</summary>
+    private protected IUpdater? Updater;
     private readonly string _dir = Directory.CreateTempSubdirectory("sr-ui-").FullName;
     protected string SettingsPath => Path.Combine(_dir, "settings.json");
 
@@ -39,7 +42,7 @@ public abstract class UiTest : IDisposable
     protected Task Run(Func<MainWindow, Task> test, RecordingSettings? settings = null, bool waitForDevices = true) => Session.Dispatch(async () =>
     {
         (settings ?? new RecordingSettings { OutputFolder = Path.Combine(_dir, "out") }).Save(SettingsPath);
-        var window = new MainWindow(Backend, SettingsPath, Path.Combine(_dir, "log.txt"));
+        var window = new MainWindow(Backend, SettingsPath, Path.Combine(_dir, "log.txt"), Updater);
         window.Show();
         if (waitForDevices) await Until(() => window.ViewModel.Cameras.Status is "" && window.ViewModel.Audio.Inputs.Count > 0 && window.ViewModel.Screen.Windows.Count > 0);
         await test(window);

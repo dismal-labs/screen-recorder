@@ -1,5 +1,8 @@
 using Avalonia;
+using ScreenRecorder.App.Updates;
 using ScreenRecorder.UI;
+using ScreenRecorder.UI.Backend;
+using Velopack;
 
 namespace ScreenRecorder.App;
 
@@ -10,8 +13,13 @@ internal static class Program
     {
         try
         {
+            // First: on Windows and macOS the installer starts the app to run its install, update and uninstall steps, and
+            // this ends those runs. It also finishes an update that was downloaded but not yet installed.
+            VelopackApp.Build().Run();
+            // Each system updates the way it installs software: see Updates/.
+            IUpdater updater = OperatingSystem.IsLinux() ? new LinuxPackageUpdater() : new VelopackUpdater();
             using var backend = PlatformBackend.Create();
-            return RecorderApp.Configure(backend).UsePlatformDetect().StartWithClassicDesktopLifetime(args);
+            return RecorderApp.Configure(backend, updater).UsePlatformDetect().StartWithClassicDesktopLifetime(args);
         }
         catch (Exception ex)
         {

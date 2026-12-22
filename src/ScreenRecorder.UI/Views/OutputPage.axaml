@@ -54,5 +54,19 @@
         </v:SettingRow>
       </StackPanel>
     </Border>
+
+    <TextBlock Classes="section" Text="Updates" />
+    <Border Classes="group" DataContext="{Binding Updates}">
+      <StackPanel>
+        <StackPanel Margin="16,14" Spacing="10">
+          <TextBlock Name="UpdateStatus" Classes="muted" Classes.danger="{Binding HasProblem}" Text="{Binding Status}" TextWrapping="Wrap" />
+          <ProgressBar Value="{Binding Progress}" IsVisible="{Binding IsDownloading}" AutomationProperties.Name="Update download" />
+          <Button Content="Check now" Command="{Binding CheckNowCommand}" IsVisible="{Binding CanCheck}" />
+        </StackPanel>
+        <v:SettingRow Header="Check when ScreenRecorder starts" Description="Asks GitHub for the newest release. Nothing is installed without asking." IsVisible="{Binding CanCheck}">
+          <ToggleSwitch Name="CheckForUpdates" IsChecked="{Binding CheckOnStartup}" />
+        </v:SettingRow>
+      </StackPanel>
+    </Border>
   </StackPanel>
 </UserControl>

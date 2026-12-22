@@ -497,7 +497,7 @@ public class MainWindowTests : UiTest
     [Fact]
     public void HidingTheWindowNeedsBothTheSettingAndACapture()
     {
-        var output = new OutputViewModel(Backend, new Shell(), new FfmpegViewModel(Backend, new Shell(), new EncoderCatalog(Backend.EncoderPresets), _ => { }));
+        var output = new OutputViewModel(Backend, new Shell(), new FfmpegViewModel(Backend, new Shell(), new EncoderCatalog(Backend.EncoderPresets), _ => { }), new UpdateViewModel(new NoUpdater(), new Shell(), _ => { }, () => true));
         output.Load(new RecordingSettings { OutputFolder = "/out" });
         Assert.True(output.ExcludeWindow);
         Assert.NotEqual(true, Backend.Excluded);
@@ -519,6 +519,7 @@ public class MainWindowTests : UiTest
         public Task<RectI?> SelectRegionAsync() => Task.FromResult<RectI?>(null);
         public void ShowPreview(LayoutPreviewViewModel preview) { }
         public void Activate() { }
+        public void OpenUri(Uri uri) { }
         public void Close() { }
     }
 }

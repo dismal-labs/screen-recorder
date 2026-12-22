@@ -14,5 +14,7 @@ public interface IShell
     void ShowPreview(ViewModels.LayoutPreviewViewModel preview);
     /// <summary>Brings the window to the front, e.g. for an error after a hotkey press while minimized.</summary>
     void Activate();
+    /// <summary>Opens a web page in the browser.</summary>
+    void OpenUri(Uri uri);
     void Close();
 }

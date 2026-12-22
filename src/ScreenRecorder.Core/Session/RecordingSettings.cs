@@ -102,6 +102,8 @@ public sealed class RecordingSettings
     public TimecodeSettings Timecode { get; set; } = new();
     public bool ExcludeRecorderWindowFromCapture { get; set; } = true;
     public bool WriteOtioTimeline { get; set; } = true;
+    /// <summary>Look for a newer release on GitHub when the app starts.</summary>
+    public bool CheckForUpdates { get; set; } = true;
     /// <summary>Layout last shown in the preview (<see cref="Layout.LayoutPreset.Id"/>). Doesn't affect recordings.</summary>
     public string PreviewLayout { get; set; } = Layout.LayoutPreset.Default.Id;
     public bool PreviewMirrored { get; set; }
