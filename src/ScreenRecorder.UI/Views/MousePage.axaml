@@ -16,10 +16,10 @@
       </StackPanel>
     </Border>
 
-    <TextBlock Classes="section" Text="Cursor video" />
+    <TextBlock Classes="section" Text="Separate cursor" />
     <Border Classes="group">
       <StackPanel>
-        <v:SettingRow Header="Render after recording" Description="A transparent video of the cursor to place above the screen recording" IsEnabled="{Binding IsEnabled}">
+        <v:SettingRow Header="Create after recording" Description="A transparent video or Fusion composition of the cursor, to place above the screen recording" IsEnabled="{Binding IsEnabled}">
           <ToggleSwitch IsChecked="{Binding RenderOverlay}" />
         </v:SettingRow>
         <v:SettingRow Header="Cursor size" Description="0 matches the monitor's display scaling">
@@ -31,7 +31,7 @@
         <v:SettingRow Header="Format" Description="{Binding OverlayCodec.Notes}">
           <ComboBox Width="260" ItemsSource="{Binding Catalog.OverlayCodecs}" SelectedItem="{Binding OverlayCodec}" ItemTemplate="{StaticResource CodecTemplate}" SelectionBoxItemTemplate="{StaticResource CodecShortTemplate}" />
         </v:SettingRow>
-        <v:SettingRow Header="Render for an older recording" Description="Uses the size, ripples and format above">
+        <v:SettingRow Header="Create for an older recording" Description="Uses the size, ripples and format above">
           <Button Content="Choose recording…"
                   Command="{Binding $parent[v:MainWindow].ViewModel.RenderOverlayCommand}" />
         </v:SettingRow>

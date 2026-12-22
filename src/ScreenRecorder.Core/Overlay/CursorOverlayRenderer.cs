@@ -15,6 +15,8 @@ public sealed class CursorOverlayOptions
     public uint RightClickColor { get; set; } = 0xFF2F8CFF;
     public uint OtherClickColor { get; set; } = 0xFF2ECC71;
     public bool Interpolate { get; set; } = true;
+    /// <summary>Seconds between position keyframes of a Fusion composition (clicks and stops always get one).</summary>
+    public double KeyframeSeconds { get; set; } = 1;
 }
 
 /// <summary>
@@ -25,7 +27,7 @@ public sealed class CursorOverlayOptions
 public sealed class CursorOverlayRenderer
 {
     // Classic arrow outline, tip (hotspot) at the origin, ~1x Windows size.
-    private static readonly (double X, double Y)[] Arrow =
+    internal static readonly (double X, double Y)[] Arrow =
     [
         (0, 0), (0, 17), (4.1, 13.1), (6.9, 19.6), (9.6, 18.4), (6.9, 12.1), (12.2, 12.1),
     ];

@@ -33,6 +33,7 @@ public sealed class EncoderCatalog
     public IReadOnlyList<OverlayCodecOption> OverlayCodecs { get; } =
     [
         new(OverlayCodec.PngBuiltin, "PNG in MOV – built-in", "Lossless with alpha, no ffmpeg needed.", false),
+        new(OverlayCodec.FusionComp, "Fusion composition (Resolve)", "Not a video: an editable shape with keyframes. Add it with the Fusion Cursor script in Resolve.", false),
         new(OverlayCodec.ProRes4444, "ProRes 4444", "Alpha channel, native in Resolve, Premiere and Final Cut.", true),
         new(OverlayCodec.QtAnimation, "QuickTime Animation", "Lossless with alpha, larger files.", true),
         new(OverlayCodec.PngMov, "PNG in MOV – ffmpeg", "Lossless with alpha, written by ffmpeg.", true),

@@ -154,7 +154,7 @@ By default the cursor size follows the captured monitor's display scaling, so it
 * **Command line (Windows/macOS/Linux):**
 
   ```
-  cursor-overlay <session-folder> [--scale 1.5] [--codec png-builtin|prores4444|animation|png] [--no-clicks] [--preview 12.5]
+  cursor-overlay <session-folder> [--scale 1.5] [--codec png-builtin|prores4444|animation|png|fusion] [--key-every 1] [--no-clicks] [--preview 12.5]
   ```
 
   `--preview <seconds>` writes a PNG of a single frame over a checkerboard, so you can check the look quickly.
@@ -168,6 +168,16 @@ By default the cursor size follows the captured monitor's display scaling, so it
   If an ffmpeg codec is selected but ffmpeg isn't installed, the built-in PNG-in-MOV is used.
 
 * **In Resolve:** the overlay is already in `timeline.otio` as V2, directly above the screen. If you import manually, place it above `screen.mov`. Resolve picks up the alpha automatically; if it doesn't, set the clip's *Alpha Mode* to *Straight*.
+
+### As a Fusion composition with keyframes
+
+For DaVinci Resolve, the cursor can be an animated Fusion shape instead of a video. Choose *Mouse → Format → Fusion composition* (or `--codec fusion`). The take then gets a small `<take>_cursor.comp`: an arrow drawn with a polygon, its position animated with ordinary keyframes, and a ring for the clicks of each button.
+
+1. Import `timeline.otio` and run *Workspace → Scripts → Edit → ScreenRecorder Fusion Cursor* (installed by `resolve/install.ps1`) **before cutting**. It adds a *Cursor* track above the screen. **The script and composition haven't been tried in Resolve itself yet.**
+2. Cut the cursor clip together with the screen clip.
+3. To change it, open the clip in the Fusion page. Drag the keyframes of `CursorPosition` in the Spline editor, change *Size* on the `Cursor` merge, or edit the arrow in `ArrowShape` and `ArrowOutlineShape`.
+
+There is a keyframe every second, plus one at every press and release and wherever the cursor stops or starts, so it is exactly on target when it clicks. In between it glides smoothly, so quick curves are simplified. `--key-every 0.25` follows the recorded path more closely. The disc shown while a button is held is only in the video version.
 
 ## Image quality
 
