@@ -13,6 +13,8 @@ const string Usage = """
       --scale <n>          cursor size multiplier (default: the recorded display scaling, e.g. 1.5 at 150%)
       --codec <c>          png-builtin (default without ffmpeg; no external tools needed)
                            | prores4444 (default when ffmpeg is found) | animation | png (via ffmpeg)
+                           | fusion (cursor.comp: a keyframed shape for DaVinci Resolve instead of a video)
+      --key-every <s>      seconds between position keyframes with --codec fusion (default 1)
       --no-clicks          don't draw click ripples
       --no-held            don't draw the disc while a button is held
       --left-color <hex>   ARGB/RGB click colour for left button (default FFB300)
@@ -45,9 +47,11 @@ try
                     "animation" or "qtrle" => OverlayCodec.QtAnimation,
                     "png" => OverlayCodec.PngMov,
                     "png-builtin" or "builtin" => OverlayCodec.PngBuiltin,
+                    "fusion" => OverlayCodec.FusionComp,
                     var c => throw new ArgumentException($"unknown codec '{c}'"),
                 };
                 break;
+            case "--key-every": options.KeyframeSeconds = double.Parse(Next(), CultureInfo.InvariantCulture); break;
             case "--no-clicks": options.ShowClicks = false; break;
             case "--no-held": options.ShowHeld = false; break;
             case "--left-color": options.LeftClickColor = ParseColor(Next()); break;

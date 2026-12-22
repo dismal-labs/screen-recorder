@@ -23,7 +23,7 @@ FLAVOURS = {
     "linux-x64": ("linux-x64", "net10.0", ["--self-contained", "true", "-p:IncludeNativeLibrariesForSelfExtract=true"]),
 }
 DOCS = ["README.md", "CHANGELOG.md", "GETTING-STARTED.txt"]
-PLUGIN = ["ScreenRecorderCursor.fuse", "Cursor Overlay.setting", "ScreenRecorder Sync Cursor.py", "ScreenRecorder Add Transcript.py", "install.ps1", "README.md"]
+PLUGIN = ["ScreenRecorderCursor.fuse", "Cursor Overlay.setting", "ScreenRecorder Sync Cursor.py", "ScreenRecorder Add Transcript.py", "ScreenRecorder Fusion Cursor.lua", "install.ps1", "README.md"]
 LINUX_MENU = ["ScreenRecorder.svg", "ScreenRecorder.png", "add-to-menu.sh"]
 
 

@@ -8,6 +8,7 @@ Draws the recorded mouse cursor **inside Resolve**, following your edit. Where a
 | `Cursor Overlay.setting` | Edit-page generator wrapping the Fuse | `Templates\Edit\Generators\` |
 | `ScreenRecorder Sync Cursor.py` | Script that maps your edit back to `mouse.csv` | `Scripts\Edit\` |
 | `ScreenRecorder Add Transcript.py` | Script that adds a recording's transcript as a subtitle track | `Scripts\Edit\` |
+| `ScreenRecorder Fusion Cursor.lua` | Script that adds the cursor as a keyframed Fusion shape (no Fuse needed) | `Scripts\Edit\` |
 
 ## Install
 
@@ -32,6 +33,17 @@ For every frame of the generator, the script finds the screen clip underneath it
 
 * A click shows a ripple only if it happens in a part of the recording you kept. The ripple is drawn where the smoothed cursor is.
 * Where there is no screen clip under the generator, the cursor is hidden.
+
+## Cursor as a keyframed Fusion shape
+
+An alternative to the Cursor Overlay above, made only of standard Fusion tools, so you can edit the movement by hand. It doesn't smooth jumps at cuts; use the Cursor Overlay for that, and not both at once.
+
+1. In the recorder choose **Mouse → Format → Fusion composition**, or use *Create for an older recording*. This writes `cursor.comp` next to `screen.mov`.
+2. Import `timeline.otio`, then run **Workspace → Scripts → Edit → ScreenRecorder Fusion Cursor** before you cut anything. The timeline must have the recording's frame rate.
+
+The script puts the screen clip on a new *Cursor* track a second time and gives it the composition, which draws only the cursor. An existing `cursor-overlay.mov` clip is disabled. It is written in Lua, which Resolve 21.1 Free is reported to still run. It hasn't been tried in Resolve itself yet; Workspace → Console shows what it did.
+
+By hand: put a copy of the screen clip on the track above, open it in the Fusion page and use **File → Import Fusion Composition** with `cursor.comp`.
 
 ## Transcript as a subtitle track
 
@@ -64,6 +76,7 @@ This mode reads clip **speed changes** from the OTIO export, which the scripting
 ## Tests
 
 ```
+pip install lupa   # runs the Lua script; its tests are skipped without it
 cd resolve && python -m unittest discover -s tests
 ```
 

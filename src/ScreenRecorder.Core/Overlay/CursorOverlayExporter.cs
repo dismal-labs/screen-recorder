@@ -16,6 +16,8 @@ public enum OverlayCodec
     PngMov,
     /// <summary>PNG frames in MOV written by the built-in muxer (no ffmpeg needed). Same format as <see cref="PngMov"/>.</summary>
     PngBuiltin,
+    /// <summary>Not a video: a Fusion composition with a keyframed cursor shape, for DaVinci Resolve.</summary>
+    FusionComp,
 }
 
 public sealed record OverlaySource(int Width, int Height, FrameRate Rate, long Frames, Timecode StartTimecode, string MouseCsv, double? DisplayScale = null)
@@ -29,7 +31,7 @@ public sealed record OverlaySource(int Width, int Height, FrameRate Rate, long F
             Scale = DisplayScale is > 0 and var s ? s : 1.0,
             ShowClicks = o.ShowClicks, ShowHeld = o.ShowHeld, ClickDurationSeconds = o.ClickDurationSeconds,
             LeftClickColor = o.LeftClickColor, RightClickColor = o.RightClickColor, OtherClickColor = o.OtherClickColor,
-            Interpolate = o.Interpolate,
+            Interpolate = o.Interpolate, KeyframeSeconds = o.KeyframeSeconds,
         };
     }
 }
@@ -45,7 +47,7 @@ public static class CursorOverlayExporter
 
     /// <summary>The codec actually used: the built-in PNG writer when asked for, or when ffmpeg isn't available.</summary>
     public static OverlayCodec EffectiveCodec(OverlayCodec requested, bool ffmpegAvailable) =>
-        requested == OverlayCodec.PngBuiltin || !ffmpegAvailable ? OverlayCodec.PngBuiltin : requested;
+        requested is OverlayCodec.PngBuiltin or OverlayCodec.FusionComp || ffmpegAvailable ? requested : OverlayCodec.PngBuiltin;
 
     public static List<string> FfmpegArgs(int width, int height, FrameRate rate, Timecode start, OverlayCodec codec, string output)
     {
@@ -114,11 +116,19 @@ public static class CursorOverlayExporter
     /// <summary>
     /// Renders cursor-overlay.mov for a session, then registers it in session.json and timeline.otio.
     /// Without ffmpeg (<paramref name="ffmpeg"/> null) the built-in PNG-in-MOV writer is used.
+    /// <see cref="OverlayCodec.FusionComp"/> only writes cursor.comp: a timeline file can't refer to a composition.
     /// </summary>
     public static async Task<string> ExportSessionAsync(string sessionFolder, string? ffmpeg, CursorOverlayOptions options,
         OverlayCodec codec, IProgress<double>? progress = null, CancellationToken ct = default)
     {
         var (manifest, src) = LoadSession(sessionFolder);
+        if (codec == OverlayCodec.FusionComp)
+        {
+            var comp = Path.Combine(sessionFolder, manifest.FilePrefix + FusionCursorWriter.FileName);
+            await File.WriteAllTextAsync(comp, FusionCursorWriter.Build(src, new CursorPath(MouseTrackReader.Read(src.MouseCsv)), options), ct);
+            progress?.Report(1);
+            return comp;
+        }
         var file = manifest.FilePrefix + FileName;
         var output = Path.Combine(sessionFolder, file);
         codec = EffectiveCodec(codec, ffmpeg is not null);

@@ -494,7 +494,7 @@ public sealed partial class MainViewModel : ObservableObject
             if (_settings.Mouse.RenderOverlay && manifest.Tracks.Any(t => t.Kind == "mouse") && manifest.Tracks.Any(t => t.Role == "screen" && t.Error is null))
             {
                 if (_settings.Screen.CaptureCursor)
-                    Log("Cursor is burned into the video, so the cursor video wasn't rendered (it would show a second cursor). Use 'Render for an older recording' on the Mouse page if you want it anyway.");
+                    Log("Cursor is burned into the video, so the cursor video wasn't rendered (it would show a second cursor). Use 'Create for an older recording' on the Mouse page if you want it anyway.");
                 else
                 {
                     LiveHeading = "Rendering the cursor video…";
@@ -551,7 +551,9 @@ public sealed partial class MainViewModel : ObservableObject
             if (codec != _settings.Mouse.OverlayCodec) Log("ffmpeg isn't installed: writing the cursor video as PNG-in-MOV (built in).");
             var ffmpeg = Ffmpeg.Path;
             var file = await Task.Run(() => CursorOverlayExporter.ExportSessionAsync(folder, ffmpeg, options, codec, progress));
-            Log($"Cursor video written: {file} (place it on the track above screen.mov)");
+            Log(codec == OverlayCodec.FusionComp
+                ? $"Fusion cursor written: {file} (in Resolve, run Workspace > Scripts > Edit > ScreenRecorder Fusion Cursor)"
+                : $"Cursor video written: {file} (place it on the track above screen.mov)");
             LastFolder = folder;
             StatusText = State == RecorderState.Finishing ? before : $"Saved {Path.GetFileName(file)}";
         }
